@@ -16,7 +16,7 @@ __docformat__ = "restructuredtext en"
 __author__ = "Masashi Yokochi"
 __email__ = "yokochi@protein.osaka-u.ac.jp"
 __license__ = "Apache License 2.0"
-__version__ = "5.4.11"
+__version__ = "5.5.0"
 
 import codecs
 import copy
@@ -99,6 +99,7 @@ try:
     from wwpdb.utils.nmr.mr.GromacsMRReader import GromacsMRReader
     from wwpdb.utils.nmr.mr.GromacsPTReader import GromacsPTReader
     from wwpdb.utils.nmr.mr.IsdMRReader import IsdMRReader
+    from wwpdb.utils.nmr.mr.NmrStar2MRReader import NmrStar2MRReader
     from wwpdb.utils.nmr.mr.RosettaMRReader import RosettaMRReader
     from wwpdb.utils.nmr.mr.SchrodingerMRReader import SchrodingerMRReader
     from wwpdb.utils.nmr.mr.SybylMRReader import SybylMRReader
@@ -185,6 +186,7 @@ except ImportError:
     from nmr.mr.GromacsMRReader import GromacsMRReader
     from nmr.mr.GromacsPTReader import GromacsPTReader
     from nmr.mr.IsdMRReader import IsdMRReader
+    from nmr.mr.NmrStar2MRReader import NmrStar2MRReader
     from nmr.mr.RosettaMRReader import RosettaMRReader
     from nmr.mr.SchrodingerMRReader import SchrodingerMRReader
     from nmr.mr.SybylMRReader import SybylMRReader
@@ -3620,13 +3622,16 @@ class NmrDpMrSplitter:
                             col = line.split()
                             len_col = len(col)
                             if len_col == 10:
+                                original_atom_id = col[4].upper()
+                                if original_atom_id[0].isdigit():
+                                    original_atom_id = original_atom_id[1:] + original_atom_id[0]  # 1bp8
                                 original_comp_id = col[5].upper()
                                 if original_comp_id not in STD_MON_DICT:  # extract non-standard residues
                                     try:
                                         atom_map = {'auth_atom_id': col[1],
                                                     'auth_comp_id': col[2],
                                                     'auth_seq_id': int(col[3]),
-                                                    'original_atom_id': col[4].upper(),
+                                                    'original_atom_id': original_atom_id,
                                                     'original_comp_id': original_comp_id,
                                                     'original_seq_id': int(col[6])}
                                         if atom_map not in self.__reg.mr_atom_name_mapping:
@@ -3651,24 +3656,30 @@ class NmrDpMrSplitter:
                                     auth_comp_id, auth_seq_id = split_concat_comp_id_seq_id(col[2])
 
                                     if len(col[4]) > 4 and len_col == 8:
+                                        original_atom_id = col[3].upper()
+                                        if original_atom_id[0].isdigit():
+                                            original_atom_id = original_atom_id[1:] + original_atom_id[0]  # 1bp8
                                         orig_comp_id, orig_seq_id = split_concat_comp_id_seq_id(col[4])
                                         if auth_comp_id is not None and orig_comp_id is not None\
                                            and orig_comp_id.upper() not in STD_MON_DICT:
                                             atom_map = {'auth_atom_id': col[1],
                                                         'auth_comp_id': auth_comp_id,
                                                         'auth_seq_id': auth_seq_id,
-                                                        'original_atom_id': col[3].upper(),
+                                                        'original_atom_id': original_atom_id,
                                                         'original_comp_id': orig_comp_id.upper(),
                                                         'original_seq_id': orig_seq_id}
                                             if atom_map not in self.__reg.mr_atom_name_mapping:
                                                 self.__reg.mr_atom_name_mapping.append(atom_map)
                                     elif len_col == 9:
+                                        original_atom_id = col[3].upper()
+                                        if original_atom_id[0].isdigit():
+                                            original_atom_id = original_atom_id[1:] + original_atom_id[0]  # abp8
                                         if auth_comp_id is not None and col[4] not in STD_MON_DICT:
                                             try:
                                                 atom_map = {'auth_atom_id': col[1],
                                                             'auth_comp_id': auth_comp_id,
                                                             'auth_seq_id': auth_seq_id,
-                                                            'original_atom_id': col[3].upper(),
+                                                            'original_atom_id': original_atom_id,
                                                             'original_comp_id': col[4].upper(),
                                                             'original_seq_id': int(col[5])}
                                                 if atom_map not in self.__reg.mr_atom_name_mapping:
@@ -3676,13 +3687,16 @@ class NmrDpMrSplitter:
                                             except ValueError:
                                                 pass
                                 elif len(col[5]) > 4 and len_col == 9:
+                                    original_atom_id = col[4].upper()
+                                    if original_atom_id[0].isdigit():
+                                        original_atom_id = original_atom_id[1:] + original_atom_id[0]  # 1bp8
                                     orig_comp_id, orig_seq_id = split_concat_comp_id_seq_id(col[5])
                                     if orig_comp_id is not None and orig_comp_id.upper() not in STD_MON_DICT:
                                         try:
                                             atom_map = {'auth_atom_id': col[1],
                                                         'auth_comp_id': col[2],
                                                         'auth_seq_id': int(col[3]),
-                                                        'original_atom_id': col[4].upper(),
+                                                        'original_atom_id': original_atom_id,
                                                         'original_comp_id': orig_comp_id.upper(),
                                                         'original_seq_id': orig_seq_id}
                                             if atom_map not in self.__reg.mr_atom_name_mapping:
@@ -6049,6 +6063,11 @@ class NmrDpMrSplitter:
                                          self.__reg.ccU, self.__reg.csStat, self.__reg.nefT,
                                          reasons)
             reader.setSllPredMode(sll_pred)
+            return reader
+        if file_type == 'nm-res-st2':
+            reader = NmrStar2MRReader(verbose, self.__reg.log, None, None, None, None, None,
+                                      self.__reg.ccU, self.__reg.csStat, self.__reg.nefT,
+                                      reasons)
             return reader
         if file_type == 'nm-res-syb':
             return SybylMRReader(verbose, self.__reg.log, None, None, None, None, None,

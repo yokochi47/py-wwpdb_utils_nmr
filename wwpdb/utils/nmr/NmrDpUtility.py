@@ -364,6 +364,7 @@
 # 07-Dec-2026  M. Yokochi - bind the loop symbol of XPLOR-NIH noe/dihedral/sani assign loops again, and combine the atom
 #                           selections of a restraint inside a FOR/WHILE loop per iteration (2miy: dihedral rows 5752 -> 480)
 #                           (DAOTHER-7829)
+# 09-Dec-2026  M. Yokochi - add 'nm-res-st2' file type for NMR-STAR V2.1 restraint file (DAOTHER-7829, 9785)
 ##
 """ Main class for NMR data processing.
     @author: Masashi Yokochi
@@ -372,7 +373,7 @@ __docformat__ = "restructuredtext en"
 __author__ = "Masashi Yokochi"
 __email__ = "yokochi@protein.osaka-u.ac.jp"
 __license__ = "Apache License 2.0"
-__version__ = "5.4.11"
+__version__ = "5.5.0"
 
 import collections
 import copy
@@ -16187,7 +16188,9 @@ class NmrDpUtility:
 
             if len(dist_rows) == 0\
                or any(True for row in dist_rows
-                      if row[constraint_subtype_col] not in subtypes_not_derived_from_noes
+                      if row[constraint_subtype_col] is not None
+                      and row[constraint_subtype_col] not in subtypes_not_derived_from_noes
+                      and '(lower bound)' not in row[constraint_subtype_col]
                       and row[constraint_subsubtype_col] == 'simple'):
                 return True
 
@@ -16215,7 +16218,9 @@ class NmrDpUtility:
                 return False
 
             block_ids = {row[block_id_col]: row[file_name_col] for row in dist_rows
-                         if row[constraint_subtype_col] not in subtypes_not_derived_from_noes}
+                         if row[constraint_subtype_col] is not None
+                         and row[constraint_subtype_col] not in subtypes_not_derived_from_noes
+                         and '(lower bound)' not in row[constraint_subtype_col]}
 
             for block_id in block_ids:
                 for sf in master_entry.get_saveframes_by_category(sf_category):
@@ -16291,6 +16296,9 @@ class NmrDpUtility:
                         if self.__reg.verbose:
                             self.__reg.log.write(f"+{self.__class_name__}.__detectSimpleDistanceRestraint() ++ Warning  - {warn}\n")
 
+            block_ids = {row[block_id_col]: row[file_name_col] for row in dist_rows
+                         if row[constraint_subtype_col] not in subtypes_not_derived_from_noes}
+
             has_upper_bound = False
             lower_bound_sf_names = []
             for block_id in block_ids:
@@ -16313,6 +16321,7 @@ class NmrDpUtility:
                 err = "There are no attractive distance restraints expressed by upper limit potential, "\
                       f"except for repulsive distance restraints, {lower_bound_sf_names}. "\
                       "It means that your restraints do not have sufficient power to determine the structure. "\
+                      "Tips for CYANA, the file extension '.upl' must be used for upper limit distance restraints. "\
                       "Please re-upload all restraints used for the structure determination."
 
                 self.__reg.report.error.appendDescription('missing_mandatory_content',

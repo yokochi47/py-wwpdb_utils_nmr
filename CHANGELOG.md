@@ -1,3 +1,54 @@
+# Changes from 5.4.11 to 5.5.0
+
+## DAOTHER-7829 / 9785: NMR-STAR V2 support
+- **New file type 'nm-res-st2'** for NMR-STAR V2.1 restraint files (distance_constraints saveframes; internal use). It is read by the new `NmrStar2MRReader` / `NmrStar2MRParserListener`, built on a general NMR-STAR V2 lexer/parser (`NmrStar2GE`, with a speedy-antlr C++ accelerator) (1w4u).
+  - The restraint IDs of the original file are preserved.
+  - Weight, target value, its uncertainty, and the lower/upper linear limits are extracted as well as the lower/upper limits (`BaseLinearMRParserListener.validateDistanceRangeFull()`).
+- **NMR-STAR V2 chemical shifts:** `NmrStar2CSReader` and `NmrStar2CSParserListener` were rewritten on the same `NmrStar2GE` lexer/parser, and multi-line values enclosed in semicolons are now accepted. The old `NmrStar2CS` grammar, parser and accelerator were removed.
+- Fixed a potential `KeyError` in `BaseCSParserListener` when NMRPipe, NMR-STAR V2 or Olivia CS files are used with an internal sequence.
+- README: removed limitations of the old NMR-STAR V2 parser.
+
+## DAOTHER-7829 / 9785: redundant distance restraints
+- Deduplication history ([bmrb-extract#122](https://github.com/yokochi47/bmrb-extract/issues/122)):
+  - Exact copies and restraints equivalent to a preceding one are reported as `redundant_mr_data` ('[Redundant data]').
+  - Restraints merged into a preceding one because they come from degenerate resonances are reported under a new warning type, `merged_mr_data_after_parsing` ('[Potentially redundant data]'), added to the report JSON schema. The message names the chemical shift of the first atom selection, the second, both, or says that no plausible shifts have been assigned yet.
+  - Each message gives the restraint ID and index ID, and the restraint ID of the preceding restraint.
+  - `NmrDpReport.getInheritableDictByFileName()` does not inherit `merged_mr_data_after_parsing` warnings.
+- Re-implemented the check for an entry whose distance restraints are all repulsive (lower-bound potentials only): the structure cannot be determined from them, so the entry is blocked. The message now tells CYANA users that upper-limit distance restraints need the '.upl' file extension.
+
+## DAOTHER-7829 / 8905: restraint remediation
+- **Distance range check** (linear and stacked listeners, AMBER, ROSETTA):
+  - A lower limit equal to the upper limit is reported (a warning when parsing, an error in the full range check).
+  - When both the lower and upper limits are at most 1.0 Å, the upper limit is dropped; if no target value is given, its value becomes the lower limit.
+- **BIOSYM:**
+  - In a dihedral-angle restraint whose first value is a real number and whose second is an integer from 0 to 10, the first value is taken as the target, and the restraint gets the plane-like bounds target ± 10° (1qet).
+  - Fixed an `AttributeError`; the '[Anomalous data]' title for PRO was dropped from the invalid-data messages.
+- **CSA restraints** (AMBER, XPLOR-NIH): the atom selections are checked, and the observed atom is moved to the centre of the selection when the bonds show it is not (2kyd).
+- **XPLOR-NIH / CNS / CHARMM / SCHRODINGER lexers:** a comment that starts with '#' is told apart from an atom name that starts with '#'. '#HBOND' is a comment (2ktl).
+- **RMSD:** a guard against malformed coordinates; when the two atom lists differ in size, mismatched atoms are dropped before the RMSD is computed (`CifReader`, 2kcc).
+- **BARE MR:** fixed a regression of this release cycle. The atom selection was no longer cleared per restraint, and because `atomSelectionSet` is shared by all linear-format listeners in a process, every row took the first selection of the process: 2mne alone wrote one atom pair on all 743 rows, and after 2mmc it took 2mmc's last selection and failed in 'nmr-str2str-deposit'.
+
+- **CHARMM:**
+  - Every `ASSIGN` statement of a `NOE` block is now processed. Before, the block was processed once, at `END`, with the atom selections of its last `ASSIGN` only, so all other distance restraints of the block were lost. Each `ASSIGN` is now processed when the next one starts or the block ends, after its `KMIN`/`RMIN`/`KMAX`/`RMAX`/`FMAX` options are read (`processNoeAssign()`). For 1bp8 (955 `ASSIGN`s in one block), the distance restraints go from 0 to 123; the rest fail on atom nomenclature.
+  - A `NOE` or `CONS DIHE` block without `ASSIGN` (e.g. `NOE RESET END`, `CONS CLDH`) no longer reuses the atom selection left by a previous block or by a previous file processed in the same process.
+- **`AlignUtil.getRestraintFormatName()`:** fixed a regression of this release cycle. The 'nmr-star' check had become a substring test, so values such as '', 'nmr' or 'star' were named 'NMR-STAR data'. Results for the real file types are unchanged.
+
+- **XPLOR-NIH / CNS / CHARMM `ATOM` factor** (1bp8):
+  - The grammars now separate the segment ID and the atom name at the parser level (`simple_name_f`) instead of splitting them heuristically; the parsers and C++ accelerators were regenerated.
+  - The atom name is checked against the coordinates, so the original atom names of the restraint file are handled. XPLOR-NIH-style names (e.g. 2H13 → H132) are pre-converted while parsing and in the MR atom-name mapping; the latter takes effect once the cached `atom_name_mapping_*.pkl` is removed.
+  - The MR atom-name mapping can be searched by pattern (e.g. H%M4 hits HAM4).
+  - An atom resolved through the mapping is marked (`resolved_by_mr_map`), so another mapping entry does not move it again. New reparsing requests, `segment_id_resolved_by_mr_map` and `atom_id_resolved_by_mr_map`, take precedence over `segment_id_mismatch` and `non_poly_remap`.
+- **Carbohydrates:** `isDefinedSegmentRestraint()` is relaxed for carbohydrate residues. PDB carbohydrate remediation gives them an `auth_asym_id` of their own, apart from the attached protein's, so restraints on them always failed.
+- **Residue names** (XPLOR-NIH / CNS / CHARMM): a residue name already validated against the coordinates is no longer translated to a standard residue name, so 'RCY' in 2ju4 is no longer turned into 'C' (guessed as CYANA RNA cytosine).
+- **'[Insufficient atom selection]'** is no longer reported for residues that are not instantiated in the coordinates (`pdbx_unobs_or_zero_occ_residues`) or for HADDOCK AIR restraints (6cc9, 6ccx, 6pts).
+- **`BaseStackedMRParserListener`:** fixed a typo of this release cycle: one of the blocks that narrow `seq_id` to the matched non-polymer residues wrote `seeq_id`, so the narrowing had no effect.
+
+## Other
+- BMRB chemical-shift statistics updated.
+- `docker-publish.yml`: fixed the image tag reference.
+- `NefTranslator`: uses its precompiled regular expressions instead of recompiling them (minor performance).
+- `__version__` bumped to 5.5.0: a minor release, because the new 'nm-res-st2' file type and the 'merged_mr_data_after_parsing' warning type change the report JSON schema.
+
 # Changes from 5.4.10 to 5.4.11
 
 ## DAOTHER-7829 / 9785: performance and memory

@@ -11,7 +11,7 @@ __docformat__ = "restructuredtext en"
 __author__ = "Masashi Yokochi"
 __email__ = "yokochi@protein.osaka-u.ac.jp"
 __license__ = "Apache License 2.0"
-__version__ = "5.4.11"
+__version__ = "5.5.0"
 
 import copy
 import functools
@@ -2076,7 +2076,7 @@ class NmrDpValidationMr(NmrDpValidationBase):
 
                 elif rest_id != _rest_id and len(atom1) > 0 and len(atom2) > 0:
 
-                    if (member_id in EMPTY_VALUE or member_logic_code == 'OR'):
+                    if member_id in EMPTY_VALUE or member_logic_code == 'OR':
 
                         if atom1['atom_id'][0] in PROTON_BEGIN_CODE and atom2['atom_id'][0] in PROTON_BEGIN_CODE:
 
