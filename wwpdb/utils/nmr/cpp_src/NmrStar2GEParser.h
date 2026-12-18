@@ -13,10 +13,10 @@ class  NmrStar2GEParser : public antlr4::Parser {
 public:
   enum {
     Data_block = 1, Saveframe_block = 2, Saveframe_category = 3, Save = 4, 
-    Loop = 5, Stop = 6, Item_name = 7, Integer = 8, Float = 9, SHARP_COMMENT = 10, 
-    EXCLM_COMMENT = 11, SMCLN_COMMENT_START = 12, Simple_name = 13, Double_quote_string = 14, 
-    Single_quote_string = 15, SPACE = 16, RETURN = 17, CSTYLE_COMMENT = 18, 
-    SECTION_COMMENT = 19, LINE_COMMENT = 20, Any_line = 21, SMCLN_COMMENT_END = 22
+    Loop = 5, Stop = 6, Item_name = 7, Integer = 8, Float = 9, SMCLN_COMMENT_START = 10, 
+    Simple_name = 11, Double_quote_string = 12, Single_quote_string = 13, 
+    SPACE = 14, RETURN = 15, INLINE_COMMENT = 16, CSTYLE_COMMENT = 17, SECTION_COMMENT = 18, 
+    LINE_COMMENT = 19, Any_line = 20, SMCLN_COMMENT_END = 21
   };
 
   enum {
@@ -52,14 +52,15 @@ public:
   public:
     Nmrstar2_geContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
-    antlr4::tree::TerminalNode *Data_block();
+    antlr4::tree::TerminalNode *EOF();
     std::vector<antlr4::tree::TerminalNode *> RETURN();
     antlr4::tree::TerminalNode* RETURN(size_t i);
+    std::vector<antlr4::tree::TerminalNode *> Data_block();
+    antlr4::tree::TerminalNode* Data_block(size_t i);
     std::vector<SaveframeContext *> saveframe();
     SaveframeContext* saveframe(size_t i);
     std::vector<LoopContext *> loop();
     LoopContext* loop(size_t i);
-    antlr4::tree::TerminalNode *EOF();
 
 
     virtual std::any accept(antlr4::tree::ParseTreeVisitor *visitor) override;
@@ -73,11 +74,11 @@ public:
     SaveframeContext(antlr4::ParserRuleContext *parent, size_t invokingState);
     virtual size_t getRuleIndex() const override;
     antlr4::tree::TerminalNode *Saveframe_block();
-    std::vector<antlr4::tree::TerminalNode *> RETURN();
-    antlr4::tree::TerminalNode* RETURN(size_t i);
     antlr4::tree::TerminalNode *Saveframe_category();
     antlr4::tree::TerminalNode *Simple_name();
     antlr4::tree::TerminalNode *Save();
+    std::vector<antlr4::tree::TerminalNode *> RETURN();
+    antlr4::tree::TerminalNode* RETURN(size_t i);
     std::vector<antlr4::tree::TerminalNode *> Item_name();
     antlr4::tree::TerminalNode* Item_name(size_t i);
     std::vector<Any_tag_valueContext *> any_tag_value();

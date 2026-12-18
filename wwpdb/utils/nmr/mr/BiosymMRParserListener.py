@@ -14,6 +14,7 @@ __version__ = "1.2.0"
 
 import copy
 import itertools
+import re
 import sys
 from typing import IO, List, Optional, Tuple
 
@@ -1173,7 +1174,7 @@ class BiosymMRParserListener(ParseTreeListener, BaseLinearMRParserListener):
         if ANGLE_ERROR_MIN < low < up < ANGLE_ERROR_MAX:
             pass
         else:
-            return True
+            return False
 
         low2 = self.numberSelection[3]
         up2 = self.numberSelection[4]
@@ -1181,7 +1182,7 @@ class BiosymMRParserListener(ParseTreeListener, BaseLinearMRParserListener):
         if ANGLE_ERROR_MIN < low2 < up2 < ANGLE_ERROR_MAX:
             pass
         else:
-            return True
+            return False
 
         avr = (low + up) / 2.0
         avr2 = (low2 + up2) / 2.0
@@ -2167,5 +2168,14 @@ class BiosymMRParserListener(ParseTreeListener, BaseLinearMRParserListener):
 
             return atomSel[0], int(atomSel[1]), atomSel[2]
 
-        except (IndexError, ValueError, TypeError):
+        except ValueError:
+
+            digits = re.findall(r'\d+', atomSel[1])
+
+            if len(digits) > 0:
+                return atomSel[0], int(digits[0]), atomSel[2]
+
+            return None, None, None
+
+        except (IndexError, TypeError):
             return None, None, None

@@ -282,6 +282,16 @@ class XplorMRReader:
 if __name__ == "__main__":
     reader = XplorMRReader(True)
     reader.setDebugMode(True)
+    reader.parse('../../tests-nmr/mock-data-remediation/2a5r/2a5r-corrected.mr',
+                 '../../tests-nmr/mock-data-remediation/2a5r/2a5r.cif')
+
+    reader = XplorMRReader(True)
+    reader.setDebugMode(True)
+    reader.parse('../../tests-nmr/mock-data-remediation/8ong/emap_v3.2c.tbl',
+                 '../../tests-nmr/mock-data-remediation/8ong/8ong.cif')
+
+    reader = XplorMRReader(True)
+    reader.setDebugMode(True)
     reader.parse('../../tests-nmr/mock-data-remediation/2ktl/2ktl-corrected-trimmed.mr',
                  '../../tests-nmr/mock-data-remediation/2ktl/2ktl.cif')
 
