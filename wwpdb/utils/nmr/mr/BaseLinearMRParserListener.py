@@ -1575,7 +1575,6 @@ class BaseLinearMRParserListener():
             self.f.append(f"[Range value warning] {self.getCurrentRestraint(n=index, g=group)}"
                           f"The lower limit value='{lower_limit:.3f}' "
                           f"should not equal to the upper limit value='{upper_limit:.3f}'.")
-            validRange = False
 
         if upper_limit is not None and upper_limit < DIST_AMBIG_LOW:
             self.f.append(f"[Range value error] {self.getCurrentRestraint(n=index, g=group)}"

@@ -747,7 +747,7 @@ class BaseStackedMRParserListener():
     evaluateWhileEnd = {}
     loopSymbolName = None
     attributeWhileEnd = []
-    evaluateDependency = {}
+    evaluateDependency = {}  # derived symbol -> (primary loop symbol, values), see noteLoopDependency()
 
     # Hydrogen bond database restraint
     donor_columnSel = -1
@@ -1215,6 +1215,63 @@ class BaseStackedMRParserListener():
         self.loopSelOffsets[idx] = self.loopSeqOffsetPending
         self.loopSeqOffsetPending = None
 
+    def noteLoopDependency(self) -> None:
+        """ Note the primary loop symbol from which the current 'evaluate' statement inside a FOR/WHILE loop derives its
+            symbol, directly or through other derived symbols, e.g. $n for both $m and $l with 'evaluate ($m = $n + 1)' and
+            'evaluate ($l = 1 + $m)'. The values of a derived symbol are aligned with those of the primary loop symbol.
+        """
+
+        symbol_name = self.cur_symbol_name
+        values = self.evaluate.get(symbol_name)
+
+        # the operands are the same list objects as the values of their symbols
+        loop_symbols = set()
+        for operand in self.stackVflc:
+            if isinstance(operand, list):
+                loop_symbols.add(next((k for k, v in self.evaluateFor.items() if v is operand),
+                                      next((k for k, v in self.evaluateDependency.values() if v is operand), None)))
+
+        self.evaluateDependency.pop(symbol_name, None)
+
+        if not self.in_loop or len(loop_symbols) != 1:
+            return
+
+        loop_symbol = loop_symbols.pop()
+
+        if loop_symbol not in (None, symbol_name) and isinstance(values, list)\
+           and isinstance(self.evaluateFor.get(loop_symbol), list) and len(values) == len(self.evaluateFor[loop_symbol]):
+            self.evaluateDependency[symbol_name] = (loop_symbol, values)
+
+    def getPrimaryLoopSymbol(self, symbol_name: str) -> Optional[str]:
+        """ Return the primary loop symbol that drives a given symbol (see noteLoopDependency()),
+            or None if the symbol does not change per loop iteration.
+        """
+
+        if symbol_name in self.evaluate:  # precedes evaluateFor in atom selections
+            return self.evaluateDependency[symbol_name][0] if symbol_name in self.evaluateDependency else None
+
+        return symbol_name if symbol_name in self.evaluateFor else None
+
+    def __zipNestedLoopAtomSelections(self, selections: List[list], loop_symbols: List[Optional[str]]) -> Optional[List[tuple]]:
+        """ Return atom tuples of a restraint inside nested loops: every combination of the iterations of the primary loop
+            symbols, where the atom selections driven by the same primary loop symbol advance together.
+            Return None if the iterations cannot be told apart.
+        """
+
+        lengths = {}
+        for atoms, loop_symbol in zip(selections, loop_symbols):
+            if loop_symbol is not None and lengths.setdefault(loop_symbol, len(atoms)) != len(atoms):
+                return None
+
+        tuples = []
+
+        for iteration in itertools.product(*(range(length) for length in lengths.values())):
+            idx = dict(zip(lengths, iteration))
+            tuples.extend(itertools.product(*(atoms if loop_symbol is None else [atoms[idx[loop_symbol]]]
+                                              for atoms, loop_symbol in zip(selections, loop_symbols))))
+
+        return tuples
+
     def zipLoopAtomSelections(self, selections: List[list], offsets: List[Optional[Any]]) -> Optional[List[tuple]]:
         """ Return atom tuples of a restraint inside a FOR/WHILE loop, combined per loop iteration as XPLOR-NIH/CNS does:
             an atom of a selection that depends on the loop symbol belongs to the iteration 'seq_id - offset', a selection
@@ -1224,75 +1281,11 @@ class BaseStackedMRParserListener():
         """
 
         # https://github.com/yokochi47/bmrb-extract/issues/140 (nested-two-by-two)
-        if all('evaluate_for' in atoms[0] for atoms in selections):
-            eval_for_set = set(atoms[0]['evaluate_for'][0] for atoms in selections)
+        if all(len(atoms) > 0 and 'evaluate_for' in atoms[0] for atoms in selections):
+            loop_symbols = [self.getPrimaryLoopSymbol(atoms[0]['evaluate_for'][0]) for atoms in selections]
 
-            if len(eval_for_set) > 1:  # nested
-
-                eval_ref_set_idx = None
-                if self.loopSymbolName is not None:
-                    eval_ref_set_idx = next((idx for idx, atoms in enumerate(selections)
-                                             if atoms[0]['evaluate_for'][0] == self.loopSymbolName), None)
-
-                iter_dict = {eval_for: list(range(next(len(atoms) for atoms in selections
-                                                       if atoms[0]['evaluate_for'][0] == eval_for)))
-                             for eval_for in sorted(list(eval_for_set))}
-
-                iter_list = []
-                for k, v in iter_dict.items():
-                    iter_list.append(tuple(f'{k}_{i}' for i in v))
-
-                tuples = []
-
-                for eval_for_pairs in itertools.product(*iter_list):
-
-                    chk_dep = True
-
-                    ref_eval_val = None
-                    if eval_ref_set_idx is not None:
-                        eval_for = selections[eval_ref_set_idx][0]['evaluate_for'][0]
-
-                        ref_sel_idx = next(int(_eval_for.split('_')[1]) for _eval_for in eval_for_pairs
-                                           if _eval_for.startswith(eval_for))
-
-                        _ref_atom_sel = selections[eval_ref_set_idx][ref_sel_idx]
-
-                        ref_eval_val = _ref_atom_sel.get(_ref_atom_sel['evaluate_for'][1])
-
-                    atom_sel = []
-                    for atoms in selections:
-                        eval_for = atoms[0]['evaluate_for'][0]
-
-                        try:
-                            sel_idx = next(int(_eval_for.split('_')[1]) for _eval_for in eval_for_pairs
-                                           if _eval_for.startswith(eval_for))
-
-                            _atom_sel = atoms[sel_idx]
-
-                            if 'evaluate_for' not in _atom_sel:
-                                chk_dep = False
-                                break
-
-                            if eval_ref_set_idx is not None:
-                                eval_for, eval_target = _atom_sel['evaluate_for']
-
-                                # 2m54
-                                if eval_for != self.loopSymbolName and eval_for in self.evaluateDependency\
-                                   and self.loopSymbolName in self.evaluateDependency[eval_for]\
-                                   and eval_target in _atom_sel:
-                                    if self.evaluateDependency[eval_for][self.loopSymbolName][_atom_sel[eval_target]] != \
-                                            ref_eval_val:
-                                        chk_dep = False
-                                        break
-
-                            atom_sel.append(_atom_sel)
-                        except (StopIteration, ValueError, TypeError):
-                            return None
-
-                    if chk_dep:
-                        tuples.append(atom_sel)
-
-                return tuples
+            if len(set(loop_symbols) - {None}) > 1:  # nested
+                return self.__zipNestedLoopAtomSelections(selections, loop_symbols)
 
         if len(selections) != len(offsets) or AMBIGUOUS_LOOP_SEQ_OFFSET in offsets or all(o is None for o in offsets):
             return None

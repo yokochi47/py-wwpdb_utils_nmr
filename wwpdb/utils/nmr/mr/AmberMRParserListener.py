@@ -5501,7 +5501,6 @@ class AmberMRParserListener(ParseTreeListener):
             self.__f.append(f"[Range value warning] {self.__getCurrentRestraint(self.dataset, n)}"
                             f"The lower limit value 'dobsl({n})={dobsl}' "
                             f"should not equal to the upper limit value 'dobsu({n})={dobsu}'.")
-            validRange = False
 
         if not validRange:
             self.lastComment = None
@@ -5565,7 +5564,6 @@ class AmberMRParserListener(ParseTreeListener):
             self.__f.append(f"[Range value warning] {self.__getCurrentRestraint(self.datasetc, n)}"
                             f"The lower limit value 'cobsl({n})={cobsl}' "
                             f"should not equal to the upper limit value 'cobsu({n})={cobsu}'.")
-            validRange = False
 
         if not validRange:
             self.lastComment = None

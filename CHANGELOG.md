@@ -1,8 +1,8 @@
 # Changes from 5.5.1 to 5.5.2
 
 ## DAOTHER-7829 / 9785: XPLOR-NIH / CNS loops and atom selections
-- **Performance:** symbols derived from the primary loop symbol inside a FOR loop (e.g. `evaluate ($prev = $id - 1)`) are expanded together with it. They had been taken as undefined or combined independently of the loop symbol, which generated massive combinations of dihedral-angle restraints and slowed down processing. This was a regression of this release cycle (2m54).
-- Nested FOR loops are expanded over every combination of their loop symbols ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
+- **Performance:** symbols derived from the primary loop symbol inside a FOR loop (e.g. `evaluate ($prev = $id - 1)`) advance together with it. They had been taken as undefined or combined independently of the loop symbol, which generated massive combinations of dihedral-angle restraints and slowed down processing. This was a regression of this release cycle (2m54). It also covers symbols derived through other derived symbols, `1 + $id` as well as `$id + 1`, and restraints that use derived symbols only.
+- Nested FOR loops are expanded over every combination of their loop symbols, including symbols derived from them ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
 - An integer is accepted as the end value of a WHILE condition ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
 - A residue range such as `resid 5:10` selects the whole range. Only its first residue was selected before. The same fix applies to the atom-number, residue and segment ranges of CHARMM ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
 - Selections that use a loop, a range or a symbol are checked against the coordinates (XPLOR-NIH, CNS, CHARMM).
@@ -20,7 +20,7 @@
 
 ## DAOTHER-7829 / 9785: restraint values
 - Radian-to-degree conversion of dihedral angles: only the rows that look like radians are converted. The rule of 5.5.1 that converted the whole loop above a 5% threshold was removed because it destroyed valid angles in degrees, and the range check was adjusted (8vrc, [bmrb-extract#141](https://github.com/yokochi47/bmrb-extract/issues/141)).
-- A lower limit equal to the upper limit is reported as a warning by every listener, no longer as an error by some ([bmrb-extract#137](https://github.com/yokochi47/bmrb-extract/issues/137)).
+- A restraint whose lower limit equals its upper limit is kept with a warning by every listener. DYNAMO distance restraints and AMBER RDC and CSA restraints of this kind had been dropped ([bmrb-extract#137](https://github.com/yokochi47/bmrb-extract/issues/137)).
 - TALOS: a warning is raised for each dihedral-angle prediction that is excluded because of its low reliability class.
 
 ## Fixes
