@@ -53,6 +53,7 @@ try:
                                                        translateToStdAtomName,
                                                        hasInterChainRestraint,
                                                        isIdenticalRestraint,
+                                                       isInterChainRestraint,
                                                        isDefinedSegmentRestraint,
                                                        isAmbigAtomSelection,
                                                        getAltProtonIdInBondConstraint,
@@ -92,6 +93,7 @@ except ImportError:
                                            translateToStdAtomName,
                                            hasInterChainRestraint,
                                            isIdenticalRestraint,
+                                           isInterChainRestraint,
                                            isDefinedSegmentRestraint,
                                            isAmbigAtomSelection,
                                            getAltProtonIdInBondConstraint,
@@ -422,8 +424,6 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                      allow_ambig=True, allow_ambig_warn_title='Ambiguous dihedral angle')
             combinationId = '.' if len_f == len(self.f) else 0
 
-            atomSelTotal = sum(len(s) for s in self.atomSelectionSet)
-
             if isinstance(combinationId, int):
                 fixedAngleName = '.'
                 for atom1, atom2, atom3, atom4 in itertools.product(self.atomSelectionSet[0],
@@ -443,7 +443,7 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                                                                            self.getCurrentRestraint())
                         self.f.append(err)
 
-                    if angleName in EMPTY_VALUE and atomSelTotal != 4:
+                    if angleName in EMPTY_VALUE and isInterChainRestraint(atoms):
                         continue
 
                     fixedAngleName = angleName
@@ -473,7 +473,7 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                                                                        self.getCurrentRestraint())
                     self.f.append(err)
 
-                if angleName in EMPTY_VALUE and atomSelTotal != 4:
+                if angleName in EMPTY_VALUE and isInterChainRestraint(atoms):
                     continue
 
                 if isinstance(combinationId, int):

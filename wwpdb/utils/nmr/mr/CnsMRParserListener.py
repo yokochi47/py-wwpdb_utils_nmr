@@ -1141,7 +1141,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                                                                            self.getCurrentRestraint())
                         self.f.append(err)
 
-                    if angleName in EMPTY_VALUE and atomSelTotal != 4 and not in_loop:
+                    if angleName in EMPTY_VALUE and isInterChainRestraint(atoms):
                         continue
 
                     fixedAngleName = angleName
@@ -1175,7 +1175,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                                                                        self.getCurrentRestraint())
                     self.f.append(err)
 
-                if angleName in EMPTY_VALUE and (in_loop and isInterChainRestraint(atoms)) or (not in_loop and atomSelTotal != 4):
+                if angleName in EMPTY_VALUE and isInterChainRestraint(atoms):
                     continue
 
                 if isinstance(combinationId, int):
