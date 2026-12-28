@@ -9269,7 +9269,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 self.evaluate[self.cur_symbol_name] = s
 
         # 2m54
-        if self.in_loop and self.loopSymbolName != self.cur_symbol_name:
+        if self.in_loop and self.loopSymbolName != self.cur_symbol_name and isinstance(s, list):
             self.evaluateDependency[self.cur_symbol_name] =\
                 {self.loopSymbolName: dict(zip(self.evaluate[self.cur_symbol_name], s))}
 
