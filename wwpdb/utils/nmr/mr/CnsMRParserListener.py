@@ -57,7 +57,9 @@ try:
     from wwpdb.utils.nmr.nef.NefTranslator import NefTranslator
     from wwpdb.utils.nmr.io.CifReader import CifReader
     from wwpdb.utils.nmr.mr.CnsMRParser import CnsMRParser
-    from wwpdb.utils.nmr.mr.BaseStackedMRParserListener import BaseStackedMRParserListener, appendUniqueAtoms
+    from wwpdb.utils.nmr.mr.BaseStackedMRParserListener import (BaseStackedMRParserListener,
+                                                                appendUniqueAtoms,
+                                                                getWhileLoopValues)
     from wwpdb.utils.nmr.mr.ParserListenerUtil import (toRegEx,
                                                        uniqueAtomDicts,
                                                        copyFactor,
@@ -113,7 +115,9 @@ except ImportError:
     from nmr.nef.NefTranslator import NefTranslator
     from nmr.io.CifReader import CifReader
     from nmr.mr.CnsMRParser import CnsMRParser
-    from nmr.mr.BaseStackedMRParserListener import BaseStackedMRParserListener, appendUniqueAtoms
+    from nmr.mr.BaseStackedMRParserListener import (BaseStackedMRParserListener,
+                                                    appendUniqueAtoms,
+                                                    getWhileLoopValues)
     from nmr.mr.ParserListenerUtil import (toRegEx,
                                            uniqueAtomDicts,
                                            copyFactor,
@@ -165,6 +169,8 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
     def enterCns_mr(self, ctx: CnsMRParser.Cns_mrContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by CnsMRParser#cns_mr.
         """
+
+        self.resetLoop()
 
     def exitCns_mr(self, ctx: CnsMRParser.Cns_mrContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by CnsMRParser#cns_mr.
@@ -4484,7 +4490,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate:
+                    if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['type_symbol'] = [v.upper() for v in val]
@@ -4665,7 +4671,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate:
+                    if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['atom_id'] = val
@@ -5005,7 +5011,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate:
+                    if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['seq_id'] = [v if isinstance(v, int) else int(v) for v in val]
@@ -5080,7 +5086,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate:
+                    if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['comp_id'] = [v.upper() for v in val]
@@ -5212,7 +5218,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                         self.factor['chain_id'].append(__chainId)
                     if ctx.Symbol_name():
                         symbol_name = chainId = str(ctx.Symbol_name())
-                        if symbol_name in self.evaluate:
+                        if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                             val = self.evaluate[symbol_name]
                             if isinstance(val, list):
                                 self.factor['chain_id'] = val
@@ -5403,7 +5409,11 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
         elif ctx.Symbol_name():
             symbol_name = str(ctx.Symbol_name())
-            if symbol_name in self.evaluate:
+            if symbol_name in self.evaluateFor or isinstance(self.evaluate.get(symbol_name), list):
+                self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
+                              f"The symbol {symbol_name!r} varies per loop iteration, which is not supported here.")
+                self.numberSelection.append(None)
+            elif symbol_name in self.evaluate:
                 self.numberSelection.append(float(self.evaluate[symbol_name]))
             else:
                 self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
@@ -5426,7 +5436,11 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
         elif ctx.Symbol_name():
             symbol_name = str(ctx.Symbol_name())
-            if symbol_name in self.evaluate:
+            if symbol_name in self.evaluateFor or isinstance(self.evaluate.get(symbol_name), list):
+                self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
+                              f"The symbol {symbol_name!r} varies per loop iteration, which is not supported here.")
+                self.integerSelection.append(None)
+            elif symbol_name in self.evaluate:
                 self.integerSelection.append(int(self.evaluate[symbol_name]))
             else:
                 self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
@@ -5679,7 +5693,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
             self.stackVflc.append(str(ctx.Double_quote_string_VE()).strip('"').strip())
         elif ctx.Symbol_name_VE():
             symbol_name = str(ctx.Symbol_name_VE())
-            if symbol_name in self.evaluate:
+            if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                 self.stackVflc.append(self.evaluate[symbol_name])
             elif symbol_name in self.evaluateFor:
                 self.stackVflc.append(self.evaluateFor[symbol_name])
@@ -5734,8 +5748,6 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
         elif len_stack_vflc == 2:
             n = self.stackVflc[1]
 
-            is_loop_symbol = self.in_loop and self.loopSymbolName == self.cur_symbol_name and self.reasons is None
-
             if self.cur_vflc_op_code in ('', '+', '-', '*', '/', '^'):
                 if isinstance(s, list) and not isinstance(n, list):
                     if self.cur_vflc_op_code in ('', '+'):
@@ -5773,16 +5785,8 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 else:
                     if self.cur_vflc_op_code in ('', '+'):
                         self.evaluate[self.cur_symbol_name] = s + n
-                        if is_loop_symbol and abs(n) != 1:
-                            if 'loop_symbol_abs_step' not in self.reasonsForReParsing:
-                                self.reasonsForReParsing['loop_symbol_abs_step'] = {}
-                            self.reasonsForReParsing['loop_symbol_abs_step'][self.cur_symbol_name] = abs(n)
                     elif self.cur_vflc_op_code == '-':
                         self.evaluate[self.cur_symbol_name] = s - n
-                        if is_loop_symbol and abs(n) != 1:
-                            if 'loop_symbol_abs_step' not in self.reasonsForReParsing:
-                                self.reasonsForReParsing['loop_symbol_abs_step'] = {}
-                            self.reasonsForReParsing['loop_symbol_abs_step'][self.cur_symbol_name] = abs(n)
                     elif self.cur_vflc_op_code == '*':
                         self.evaluate[self.cur_symbol_name] = s * n
                     elif self.cur_vflc_op_code == '/':
@@ -5853,115 +5857,73 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
         """ Enter a parse tree produced by CnsMRParser#noe_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitNoe_assign_loop(self, ctx: CnsMRParser.Noe_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by CnsMRParser#noe_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterDihedral_assign_loop(self, ctx: CnsMRParser.Dihedral_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by CnsMRParser#dihedral_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitDihedral_assign_loop(self, ctx: CnsMRParser.Dihedral_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by CnsMRParser#dihedral_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterSani_assign_loop(self, ctx: CnsMRParser.Sani_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by CnsMRParser#sani_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitSani_assign_loop(self, ctx: CnsMRParser.Sani_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by CnsMRParser#sani_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterCoup_assign_loop(self, ctx: CnsMRParser.Coup_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by CnsMRParser#coup_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitCoup_assign_loop(self, ctx: CnsMRParser.Coup_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by CnsMRParser#coup_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterCarbon_shift_assign_loop(self, ctx: CnsMRParser.Carbon_shift_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by CnsMRParser#carbon_shift_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitCarbon_shift_assign_loop(self, ctx: CnsMRParser.Carbon_shift_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by CnsMRParser#carbon_shift_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterPlane_group_loop(self, ctx: CnsMRParser.Plane_group_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by CnsMRParser#plane_group_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitPlane_group_loop(self, ctx: CnsMRParser.Plane_group_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by CnsMRParser#plane_group_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterFor_condition(self, ctx: CnsMRParser.For_conditionContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by CnsMRParser#for_condition.
@@ -6031,7 +5993,10 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
             return
 
         symbol_name = self.loopSymbolName
-        self.evaluateFor[symbol_name] = []
+
+        # consume the end value: do not leave it to the condition of a nested loop
+        attributes = self.attributeWhileEnd[:]
+        self.attributeWhileEnd.clear()
 
         if symbol_name in self.evaluate:
             if isinstance(self.evaluate[symbol_name], int):
@@ -6045,15 +6010,19 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                           f"The symbol {symbol_name!r} is not bound before 'while' statement.")
             return
 
-        if len(self.attributeWhileEnd) == 0:
+        idx = 0
+        while ctx.Arithmetic_ops_CW(idx):
+            idx += 1
+
+        if len(attributes) != idx + 1:  # an attribute was not an integer
             return
 
-        evaluate_while_end = self.attributeWhileEnd[0]
+        evaluate_while_end = attributes[0]
 
         idx = 0
         while ctx.Arithmetic_ops_CW(idx):
             code = str(ctx.Arithmetic_ops_CW(idx))
-            v = self.attributeWhileEnd[idx + 1]
+            v = attributes[idx + 1]
 
             if code == '+':
                 evaluate_while_end += v
@@ -6069,20 +6038,13 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
         step = 1
         if self.reasons is not None and 'loop_symbol_abs_step' in self.reasons\
-           and symbol_name in self.reasons['loop_symbol_abs_step']:
-            step = self.reasons['loop_symbol_abs_step'][symbol_name]
+           and self.loopId in self.reasons['loop_symbol_abs_step']:
+            step = self.reasons['loop_symbol_abs_step'][self.loopId]
 
-        if evaluate_while_begin < evaluate_while_end:
-            if opCode == '<':
-                self.evaluateFor[symbol_name] = list(range(evaluate_while_begin, evaluate_while_end, step))
-            elif opCode in ('<=', '#'):
-                self.evaluateFor[symbol_name] = list(range(evaluate_while_begin, evaluate_while_end + 1, step))
+        values = getWhileLoopValues(evaluate_while_begin, evaluate_while_end, opCode, step)
 
-        elif evaluate_while_begin > evaluate_while_end:
-            if opCode == '>':
-                self.evaluateFor[symbol_name] = reversed(list(range(evaluate_while_end + 1, evaluate_while_begin + 1, step)))
-            elif opCode in ('>=', '#'):
-                self.evaluateFor[symbol_name] = reversed(list(range(evaluate_while_end, evaluate_while_begin + 1, step)))
+        if len(values) > 0:
+            self.evaluateFor[symbol_name] = values
 
     def enterAttribute_cw(self, ctx: CnsMRParser.Attribute_cwContext):
         """ Enter a parse tree produced by CnsMRParser#attribute_cw.
@@ -6091,7 +6053,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
         if ctx.Symbol_name_CW():
             symbol_name = str(ctx.Symbol_name_CW())
             if symbol_name in self.evaluate:
-                if isinstance(self.evaluate[symbol_name], int):
+                if isinstance(self.evaluate[symbol_name], int) and symbol_name not in self.evaluateFor:
                     self.attributeWhileEnd.append(self.evaluate[symbol_name])
                 else:
                     self.f.append("[Unsupported data] "

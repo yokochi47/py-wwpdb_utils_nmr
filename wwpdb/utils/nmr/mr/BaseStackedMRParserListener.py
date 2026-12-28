@@ -413,6 +413,23 @@ def appendUniqueAtoms(dst: list, src: list) -> None:
 AMBIGUOUS_LOOP_SEQ_OFFSET = 'ambiguous'
 
 
+def getWhileLoopValues(begin: int, end: int, op_code: str, step: int = 1) -> List[int]:
+    """ Return the values that the loop symbol of a WHILE loop takes, from its initial value 'begin', the condition
+        '$symbol op_code end' ('#' means 'not equal'), and the absolute step per iteration.
+    """
+
+    if op_code in ('<', '<='):
+        return list(range(begin, end + (op_code == '<='), step))
+
+    if op_code in ('>', '>='):
+        return list(range(begin, end - (op_code == '>='), -step))
+
+    if op_code == '#':
+        return list(range(begin, end, step if begin < end else -step))
+
+    return []
+
+
 def getLoopSeqOffset(loopValues: Any, seqIds: List[int]) -> Optional[Any]:
     """ Return the constant offset of residue numbers 'seqIds', evaluated from a symbol inside a FOR/WHILE loop, from
         the values of the loop symbol 'loopValues', e.g. 0 for 'resid $n' and 1 for 'resid $m' with 'evaluate ($m = $n + 1)'.
@@ -755,6 +772,9 @@ class BaseStackedMRParserListener():
 
     # loop control statement
     in_loop = False
+    loopStack = []  # (loopSymbolName, loopId) of the outer loops
+    loopId = 0  # serial number of the current loop in a file
+    loopCount = 0
 
     # offset of the residue numbers of each atom selection from the loop symbol (see getLoopSeqOffset())
     loopSelOffsets = {}
@@ -1215,6 +1235,58 @@ class BaseStackedMRParserListener():
         self.loopSelOffsets[idx] = self.loopSeqOffsetPending
         self.loopSeqOffsetPending = None
 
+    def resetLoop(self) -> None:
+        """ Forget the loop state left by a previous file, because the state is shared among listeners.
+        """
+
+        self.evaluateFor.clear()
+        self.evaluateDependency.clear()
+        self.attributeWhileEnd.clear()
+        self.loopStack.clear()
+        self.loopId = self.loopCount = 0
+        self.loopSymbolName = None
+        self.in_loop = False
+
+    def enterLoop(self) -> None:
+        """ Enter a FOR/WHILE loop, which may be nested.
+        """
+
+        self.loopStack.append((self.loopSymbolName, self.loopId))
+        self.loopCount += 1
+        self.loopId = self.loopCount
+        self.loopSymbolName = None
+        self.in_loop = True
+
+    def exitLoop(self) -> None:
+        """ Exit a FOR/WHILE loop, and restore the state of the outer loop.
+        """
+
+        self.evaluateFor.pop(self.loopSymbolName, None)
+        self.attributeWhileEnd.clear()
+        self.loopSymbolName, self.loopId = self.loopStack.pop() if len(self.loopStack) > 0 else (None, 0)
+        self.in_loop = len(self.loopStack) > 0
+
+    def noteLoopSymbolUpdate(self) -> None:
+        """ Follow an update of a loop symbol inside its loop, e.g. 'evaluate ($n = $n + 1)' of a WHILE loop.
+        """
+
+        symbol_name = self.cur_symbol_name
+        values = self.evaluate.get(symbol_name)
+
+        if not isinstance(values, list) or len(values) == 0:
+            return
+
+        if self.reasons is None and symbol_name == self.loopSymbolName\
+           and self.cur_vflc_op_code in ('', '+', '-') and len(self.stackVflc) == 2:
+            step = next((abs(n) for n in self.stackVflc if isinstance(n, int)), 1)
+            if step > 1:
+                if 'loop_symbol_abs_step' not in self.reasonsForReParsing:
+                    self.reasonsForReParsing['loop_symbol_abs_step'] = {}
+                self.reasonsForReParsing['loop_symbol_abs_step'][self.loopId] = step
+
+        self.evaluateFor[symbol_name] = values  # for the rest of the loop body
+        self.evaluate[symbol_name] = values[-1]  # after the loop
+
     def noteLoopDependency(self) -> None:
         """ Note the primary loop symbol from which the current 'evaluate' statement inside a FOR/WHILE loop derives its
             symbol, directly or through other derived symbols, e.g. $n for both $m and $l with 'evaluate ($m = $n + 1)' and
@@ -1222,6 +1294,11 @@ class BaseStackedMRParserListener():
         """
 
         symbol_name = self.cur_symbol_name
+
+        if symbol_name in self.evaluateFor:
+            self.noteLoopSymbolUpdate()
+            return
+
         values = self.evaluate.get(symbol_name)
 
         # the operands are the same list objects as the values of their symbols
@@ -1247,10 +1324,10 @@ class BaseStackedMRParserListener():
             or None if the symbol does not change per loop iteration.
         """
 
-        if symbol_name in self.evaluate:  # precedes evaluateFor in atom selections
-            return self.evaluateDependency[symbol_name][0] if symbol_name in self.evaluateDependency else None
+        if symbol_name in self.evaluateFor:
+            return symbol_name
 
-        return symbol_name if symbol_name in self.evaluateFor else None
+        return self.evaluateDependency[symbol_name][0] if symbol_name in self.evaluateDependency else None
 
     def __zipNestedLoopAtomSelections(self, selections: List[list], loop_symbols: List[Optional[str]]) -> Optional[List[tuple]]:
         """ Return atom tuples of a restraint inside nested loops: every combination of the iterations of the primary loop

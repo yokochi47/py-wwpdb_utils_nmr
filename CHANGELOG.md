@@ -3,7 +3,9 @@
 ## DAOTHER-7829 / 9785: XPLOR-NIH / CNS loops and atom selections
 - **Performance:** symbols derived from the primary loop symbol inside a FOR loop (e.g. `evaluate ($prev = $id - 1)`) advance together with it. They had been taken as undefined or combined independently of the loop symbol, which generated massive combinations of dihedral-angle restraints and slowed down processing. This was a regression of this release cycle (2m54). It also covers symbols derived through other derived symbols, `1 + $id` as well as `$id + 1`, and restraints that use derived symbols only.
 - Nested FOR loops are expanded over every combination of their loop symbols, including symbols derived from them ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
-- An integer is accepted as the end value of a WHILE condition ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
+- WHILE loops yield restraints for every iteration; only the first iteration was converted before. All comparison operators, steps other than 1, an integer as the end value, nested loops, and symbols derived from the loop symbol are supported ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
+- The symbol of an outer loop stays valid after an inner loop ends, and does not remain defined after its own loop.
+- A warning is raised when a symbol that varies per loop iteration is used as a restraint value, which is not supported.
 - A residue range such as `resid 5:10` selects the whole range. Only its first residue was selected before. The same fix applies to the atom-number, residue and segment ranges of CHARMM ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
 - Selections that use a loop, a range or a symbol are checked against the coordinates (XPLOR-NIH, CNS, CHARMM).
 - Dihedral-angle restraints of unknown angle type are ignored when they span chains (XPLOR-NIH, CNS, CHARMM, SCHRODINGER). Those within a chain are kept even if an atom selection matches several atoms.
