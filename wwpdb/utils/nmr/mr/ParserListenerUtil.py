@@ -4963,6 +4963,15 @@ def isIdenticalRestraint(atoms: List[dict], nefT=None, assert_uniq_segment_id: b
     return False
 
 
+def isInterChainRestraint(atoms: List[dict]) -> bool:
+    """ Return whether restraint is inter0chain restraint.
+    """
+
+    chainIds = [a['chain_id'] for a in atoms]
+
+    return len(collections.Counter(chainIds).most_common()) > 1
+
+
 def isLongRangeRestraint(atoms: List[dict], polySeq: Optional[List[dict]] = None) -> bool:
     """ Return whether restraint is neither an intra residue nor sequential residue restraint.
     """

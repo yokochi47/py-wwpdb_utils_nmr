@@ -428,75 +428,6 @@ def getLoopSeqOffset(loopValues: Any, seqIds: List[int]) -> Optional[Any]:
     return offsets.pop() if len(offsets) == 1 else AMBIGUOUS_LOOP_SEQ_OFFSET
 
 
-def zipLoopAtomSelections(selections: List[list], offsets: List[Optional[Any]]) -> Optional[List[tuple]]:
-    """ Return atom tuples of a restraint inside a FOR/WHILE loop, combined per loop iteration as XPLOR-NIH/CNS does:
-        an atom of a selection that depends on the loop symbol belongs to the iteration 'seq_id - offset', a selection
-        that does not depend on it (offset None) belongs to every iteration, and an iteration where any selection is
-        empty yields nothing, e.g. a guanine whose H21 is not instantiated in the coordinates.
-        Return None if the iterations cannot be told apart, so that the caller keeps pairing the selections by position.
-    """
-
-    # https://github.com/yokochi47/bmrb-extract/issues/140 (nested-two-by-two)
-    if all('evaluate_for' in atoms[0] for atoms in selections):
-        eval_for_set = set(atoms[0]['evaluate_for'] for atoms in selections)
-
-        if len(eval_for_set) > 1:  # nested
-
-            iter_dict = {eval_for: list(range(next(len(atoms) for atoms in selections if atoms[0]['evaluate_for'] == eval_for)))
-                         for eval_for in sorted(list(eval_for_set))}
-
-            iter_list = []
-            for k, v in iter_dict.items():
-                iter_list.append(tuple(f'{k}_{i}' for i in v))
-
-            tuples = []
-
-            for eval_for_pairs in itertools.product(*iter_list):
-                atom_sel = []
-                for atoms in selections:
-                    eval_for = atoms[0]['evaluate_for']
-                    try:
-                        sel_idx = next(int(_eval_for.split('_')[1]) for _eval_for in eval_for_pairs
-                                       if _eval_for.startswith(eval_for))
-                        atom_sel.append(atoms[sel_idx])
-                    except (StopIteration, ValueError, TypeError):
-                        return None
-
-                tuples.append(atom_sel)
-
-            return tuples
-
-    if len(selections) != len(offsets) or AMBIGUOUS_LOOP_SEQ_OFFSET in offsets or all(o is None for o in offsets):
-        return None
-
-    groups = []
-    iterations = {}
-
-    for atoms, offset in zip(selections, offsets):
-        if offset is None:
-            groups.append(None)
-            continue
-        group = {}
-        for atom in atoms:
-            if not isinstance(atom, dict) or not isinstance(atom.get('seq_id'), int):
-                return None
-            key = atom['seq_id'] - offset
-            if key not in group:
-                group[key] = []
-                iterations[key] = None
-            group[key].append(atom)
-        groups.append(group)
-
-    tuples = []
-
-    for key in iterations:
-        members = [atoms if group is None else group.get(key, []) for atoms, group in zip(selections, groups)]
-        if all(len(m) > 0 for m in members):
-            tuples.extend(itertools.product(*members))
-
-    return tuples
-
-
 class BaseStackedMRParserListener():
     """ ParserLister base class for generic stacked MR files.
     """
@@ -816,6 +747,7 @@ class BaseStackedMRParserListener():
     evaluateWhileEnd = {}
     loopSymbolName = None
     attributeWhileEnd = []
+    evaluateDependency = {}
 
     # Hydrogen bond database restraint
     donor_columnSel = -1
@@ -1283,6 +1215,115 @@ class BaseStackedMRParserListener():
         self.loopSelOffsets[idx] = self.loopSeqOffsetPending
         self.loopSeqOffsetPending = None
 
+    def zipLoopAtomSelections(self, selections: List[list], offsets: List[Optional[Any]]) -> Optional[List[tuple]]:
+        """ Return atom tuples of a restraint inside a FOR/WHILE loop, combined per loop iteration as XPLOR-NIH/CNS does:
+            an atom of a selection that depends on the loop symbol belongs to the iteration 'seq_id - offset', a selection
+            that does not depend on it (offset None) belongs to every iteration, and an iteration where any selection is
+            empty yields nothing, e.g. a guanine whose H21 is not instantiated in the coordinates.
+            Return None if the iterations cannot be told apart, so that the caller keeps pairing the selections by position.
+        """
+
+        # https://github.com/yokochi47/bmrb-extract/issues/140 (nested-two-by-two)
+        if all('evaluate_for' in atoms[0] for atoms in selections):
+            eval_for_set = set(atoms[0]['evaluate_for'][0] for atoms in selections)
+
+            if len(eval_for_set) > 1:  # nested
+
+                eval_ref_set_idx = None
+                if self.loopSymbolName is not None:
+                    eval_ref_set_idx = next((idx for idx, atoms in enumerate(selections)
+                                             if atoms[0]['evaluate_for'][0] == self.loopSymbolName), None)
+
+                iter_dict = {eval_for: list(range(next(len(atoms) for atoms in selections
+                                                       if atoms[0]['evaluate_for'][0] == eval_for)))
+                             for eval_for in sorted(list(eval_for_set))}
+
+                iter_list = []
+                for k, v in iter_dict.items():
+                    iter_list.append(tuple(f'{k}_{i}' for i in v))
+
+                tuples = []
+
+                for eval_for_pairs in itertools.product(*iter_list):
+
+                    chk_dep = True
+
+                    ref_eval_val = None
+                    if eval_ref_set_idx is not None:
+                        eval_for = selections[eval_ref_set_idx][0]['evaluate_for'][0]
+
+                        ref_sel_idx = next(int(_eval_for.split('_')[1]) for _eval_for in eval_for_pairs
+                                           if _eval_for.startswith(eval_for))
+
+                        _ref_atom_sel = selections[eval_ref_set_idx][ref_sel_idx]
+
+                        ref_eval_val = _ref_atom_sel.get(_ref_atom_sel['evaluate_for'][1])
+
+                    atom_sel = []
+                    for atoms in selections:
+                        eval_for = atoms[0]['evaluate_for'][0]
+
+                        try:
+                            sel_idx = next(int(_eval_for.split('_')[1]) for _eval_for in eval_for_pairs
+                                           if _eval_for.startswith(eval_for))
+
+                            _atom_sel = atoms[sel_idx]
+
+                            if 'evaluate_for' not in _atom_sel:
+                                chk_dep = False
+                                break
+
+                            if eval_ref_set_idx is not None:
+                                eval_for, eval_target = _atom_sel['evaluate_for']
+
+                                # 2m54
+                                if eval_for != self.loopSymbolName and eval_for in self.evaluateDependency\
+                                   and self.loopSymbolName in self.evaluateDependency[eval_for]\
+                                   and eval_target in _atom_sel:
+                                    if self.evaluateDependency[eval_for][self.loopSymbolName][_atom_sel[eval_target]] != \
+                                            ref_eval_val:
+                                        chk_dep = False
+                                        break
+
+                            atom_sel.append(_atom_sel)
+                        except (StopIteration, ValueError, TypeError):
+                            return None
+
+                    if chk_dep:
+                        tuples.append(atom_sel)
+
+                return tuples
+
+        if len(selections) != len(offsets) or AMBIGUOUS_LOOP_SEQ_OFFSET in offsets or all(o is None for o in offsets):
+            return None
+
+        groups = []
+        iterations = {}
+
+        for atoms, offset in zip(selections, offsets):
+            if offset is None:
+                groups.append(None)
+                continue
+            group = {}
+            for atom in atoms:
+                if not isinstance(atom, dict) or not isinstance(atom.get('seq_id'), int):
+                    return None
+                key = atom['seq_id'] - offset
+                if key not in group:
+                    group[key] = []
+                    iterations[key] = None
+                group[key].append(atom)
+            groups.append(group)
+
+        tuples = []
+
+        for key in iterations:
+            members = [atoms if group is None else group.get(key, []) for atoms, group in zip(selections, groups)]
+            if all(len(m) > 0 for m in members):
+                tuples.extend(itertools.product(*members))
+
+        return tuples
+
     def getLoopAtomTuples(self, *selections: list) -> Optional[List[tuple]]:
         """ Return atom tuples of atom selections inside a FOR/WHILE loop combined per loop iteration,
             or None if the iterations cannot be told apart (see zipLoopAtomSelections()).
@@ -1296,7 +1337,7 @@ class BaseStackedMRParserListener():
                 return None
             offsets.append(self.loopSelOffsets.get(idx))
 
-        return zipLoopAtomSelections(list(selections), offsets)
+        return self.zipLoopAtomSelections(list(selections), offsets)
 
     def zipLoopSelections(self, *selections: list) -> Any:
         """ Return atom tuples of atom selections inside a FOR/WHILE loop: combined per loop iteration if the

@@ -66,6 +66,7 @@ try:
                                                        hasInterChainRestraint,
                                                        isIdenticalRestraint,
                                                        isLongRangeRestraint,
+                                                       isInterChainRestraint,
                                                        isDefinedSegmentRestraint,
                                                        isAsymmetricRangeRestraint,
                                                        isAmbigAtomSelection,
@@ -121,6 +122,7 @@ except ImportError:
                                            hasInterChainRestraint,
                                            isIdenticalRestraint,
                                            isLongRangeRestraint,
+                                           isInterChainRestraint,
                                            isDefinedSegmentRestraint,
                                            isAsymmetricRangeRestraint,
                                            isAmbigAtomSelection,
@@ -1173,7 +1175,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                                                                        self.getCurrentRestraint())
                     self.f.append(err)
 
-                if angleName in EMPTY_VALUE and atomSelTotal != 4 and not in_loop:
+                if angleName in EMPTY_VALUE and (in_loop and isInterChainRestraint(atoms)) or (not in_loop and atomSelTotal != 4):
                     continue
 
                 if isinstance(combinationId, int):
@@ -4482,19 +4484,21 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate and not (self.in_loop and symbol_name not in self.evaluateFor):
+                    if symbol_name in self.evaluate:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['type_symbol'] = [v.upper() for v in val]
                         else:
                             self.factor['type_symbol'] = [val.upper()]
+                        if self.in_loop:
+                            self.factor['evaluate_for'] = (symbol_name, 'type_symbol')
                     elif symbol_name in self.evaluateFor:
                         val = self.evaluateFor[symbol_name]
                         if isinstance(val, list):
                             self.factor['type_symbol'] = [v.upper() for v in val]
                         else:
                             self.factor['type_symbol'] = [val.upper()]
-                        self.factor['evaluate_for'] = symbol_name
+                        self.factor['evaluate_for'] = (symbol_name, 'type_symbol')
                     else:
                         self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                       f"The symbol {symbol_name!r} is not defined.")
@@ -4661,19 +4665,21 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate and not (self.in_loop and symbol_name not in self.evaluateFor):
+                    if symbol_name in self.evaluate:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['atom_id'] = val
                         else:
                             self.factor['atom_id'] = [val]
+                        if self.in_loop:
+                            self.factor['evaluate_for'] = (symbol_name, 'atom_id')
                     elif symbol_name in self.evaluateFor:
                         val = self.evaluateFor[symbol_name]
                         if isinstance(val, list):
                             self.factor['atom_id'] = val
                         else:
                             self.factor['atom_id'] = [val]
-                        self.factor['evaluate_for'] = symbol_name
+                        self.factor['evaluate_for'] = (symbol_name, 'atom_id')
                     else:
                         self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                       f"The symbol {symbol_name!r} is not defined.")
@@ -4999,19 +5005,21 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate and not (self.in_loop and symbol_name not in self.evaluateFor):
+                    if symbol_name in self.evaluate:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['seq_id'] = [v if isinstance(v, int) else int(v) for v in val]
                         else:
                             self.factor['seq_id'] = [val if isinstance(val, int) else int(val)]
+                        if self.in_loop:
+                            self.factor['evaluate_for'] = (symbol_name, 'seq_id')
                     elif symbol_name in self.evaluateFor:
                         val = self.evaluateFor[symbol_name]
                         if isinstance(val, list):
                             self.factor['seq_id'] = [v if isinstance(v, int) else int(v) for v in val]
                         else:
                             self.factor['seq_id'] = [val if isinstance(val, int) else int(val)]
-                        self.factor['evaluate_for'] = symbol_name
+                        self.factor['evaluate_for'] = (symbol_name, 'seq_id')
                     else:
                         self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                       f"The symbol {symbol_name!r} is not defined.")
@@ -5072,19 +5080,21 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate and not (self.in_loop and symbol_name not in self.evaluateFor):
+                    if symbol_name in self.evaluate:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['comp_id'] = [v.upper() for v in val]
                         else:
                             self.factor['comp_id'] = [val.upper()]
+                        if self.in_loop:
+                            self.factor['evaluate_for'] = (symbol_name, 'comp_id')
                     elif symbol_name in self.evaluateFor:
                         val = self.evaluateFor[symbol_name]
                         if isinstance(val, list):
                             self.factor['comp_id'] = [v.upper() for v in val]
                         else:
                             self.factor['comp_id'] = [val.upper()]
-                        self.factor['evaluate_for'] = symbol_name
+                        self.factor['evaluate_for'] = (symbol_name, 'comp_id')
                     else:
                         self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                       f"The symbol {symbol_name!r} is not defined.")
@@ -5202,7 +5212,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                         self.factor['chain_id'].append(__chainId)
                     if ctx.Symbol_name():
                         symbol_name = chainId = str(ctx.Symbol_name())
-                        if symbol_name in self.evaluate and not (self.in_loop and symbol_name not in self.evaluateFor):
+                        if symbol_name in self.evaluate:
                             val = self.evaluate[symbol_name]
                             if isinstance(val, list):
                                 self.factor['chain_id'] = val
@@ -5210,6 +5220,8 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                     self.factor['segment_id'] = val[0]
                             else:
                                 self.factor['chain_id'] = [val]
+                            if self.in_loop:
+                                self.factor['evaluate_for'] = (symbol_name, 'chain_id')
                         elif symbol_name in self.evaluateFor:
                             val = self.evaluateFor[symbol_name]
                             if isinstance(val, list):
@@ -5218,7 +5230,7 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                     self.factor['segment_id'] = val[0]
                             else:
                                 self.factor['chain_id'] = [val]
-                            self.factor['evaluate_for'] = symbol_name
+                            self.factor['evaluate_for'] = (symbol_name, 'chain_id')
                         else:
                             self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                           f"The symbol {symbol_name!r} is not defined.")
@@ -5780,6 +5792,11 @@ class CnsMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
             else:
                 self.evaluate[self.cur_symbol_name] = s
+
+        # 2m54
+        if self.in_loop and self.loopSymbolName != self.cur_symbol_name:
+            self.evaluateDependency[self.cur_symbol_name] =\
+                {self.loopSymbolName: dict(zip(self.evaluate[self.cur_symbol_name], s))}
 
         self.stackVflc.clear()
 
