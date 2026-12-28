@@ -266,6 +266,56 @@ class CyanaMRReader:
 
 
 if __name__ == "__main__":
+    reader = CyanaMRReader(False)
+    reader.setDebugMode(False)
+    reader_listener, _, _ =\
+        reader.parse('../../tests-nmr/mock-data-remediation/1txp/1txp-corrected.mr',
+                     '../../tests-nmr/mock-data-remediation/1txp/1txp.cif')
+    print(reader_listener.getReasonsForReparsing())
+    reader = CyanaMRReader(True, reasons=reader_listener.getReasonsForReparsing())
+    reader.setDebugMode(True)
+    reader.parse('../../tests-nmr/mock-data-remediation/1txp/1txp-corrected.mr',
+                 '../../tests-nmr/mock-data-remediation/1txp/1txp.cif')
+
+    reader = CyanaMRReader(False)
+    reader.setDebugMode(False)
+    reader_listener, _, _ =\
+        reader.parse('../../tests-nmr/mock-data-remediation/1s7e/1s7e-corrected.mr',
+                     '../../tests-nmr/mock-data-remediation/1s7e/1s7e.cif')
+    print(reader_listener.getReasonsForReparsing())
+    reader = CyanaMRReader(True, reasons=reader_listener.getReasonsForReparsing())
+    reader.setDebugMode(True)
+    reader.parse('../../tests-nmr/mock-data-remediation/1s7e/1s7e-corrected.mr',
+                 '../../tests-nmr/mock-data-remediation/1s7e/1s7e.cif')
+
+    reader = CyanaMRReader(False)
+    reader.setDebugMode(False)
+    reader_listener, _, _ =\
+        reader.parse('../../tests-nmr/mock-data-remediation/2roz/2roz-trimmed.mr',
+                     '../../tests-nmr/mock-data-remediation/2roz/2roz.cif')
+    print(reader_listener.getReasonsForReparsing())
+    reader = CyanaMRReader(True, reasons=reader_listener.getReasonsForReparsing())
+    reader.setDebugMode(True)
+    reader.parse('../../tests-nmr/mock-data-remediation/2roz/2roz-trimmed.mr',
+                 '../../tests-nmr/mock-data-remediation/2roz/2roz.cif')
+
+    reader = CyanaMRReader(False)
+    reader.setDebugMode(False)
+    reader_listener, _, _ =\
+        reader.parse('../../tests-nmr/mock-data-remediation/1x0n/1x0n-trimmed.mr',
+                     '../../tests-nmr/mock-data-remediation/1x0n/1x0n.cif')
+    print(reader_listener.getReasonsForReparsing())
+
+    reader = CyanaMRReader(True)
+    reader.setDebugMode(True)
+    reader.parse('../../tests-nmr/mock-data-remediation/1ih9/1ih9-corrected.mr',
+                 '../../tests-nmr/mock-data-remediation/1ih9/1ih9.cif')
+
+    reader = CyanaMRReader(True)
+    reader.setDebugMode(True)
+    reader.parse('../../tests-nmr/mock-data-remediation/1qq3/1qq3-corrected.mr',
+                 '../../tests-nmr/mock-data-remediation/1qq3/1qq3.cif')
+
     reader = CyanaMRReader(True)
     reader.setDebugMode(True)
     reader.parse('../../tests-nmr/mock-data-remediation/1qjk/1qjk-corrected.mr',

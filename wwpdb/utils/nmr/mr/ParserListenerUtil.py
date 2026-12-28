@@ -666,6 +666,10 @@ def translateToStdAtomNameNoRef(atomId: str, refCompId: Optional[str] = None,
             if atomId == 'CA':
                 return 'CH3'
 
+        elif refCompId == 'AIB':
+            if atomId == 'HA':  # 1gq0
+                return 'HB1'
+
         elif refCompId == 'A2G' and atomId == 'HNA':
             return 'HN2'  # 2mk7
 
@@ -1428,6 +1432,10 @@ def translateToStdAtomNameWithRef(atomId: str, refCompId: Optional[str] = None,
                 return 'H%'
             if atomId == 'CA':
                 return 'CH3'
+
+        elif refCompId == 'AIB':
+            if atomId == 'HA':  # 1gq0
+                return 'HB1'
 
         elif refCompId == 'A2G' and atomId == 'HNA':
             return 'HN2'  # 2mk7
@@ -4953,6 +4961,15 @@ def isIdenticalRestraint(atoms: List[dict], nefT=None, assert_uniq_segment_id: b
         pass
 
     return False
+
+
+def isInterChainRestraint(atoms: List[dict]) -> bool:
+    """ Return whether restraint is inter0chain restraint.
+    """
+
+    chainIds = [a['chain_id'] for a in atoms]
+
+    return len(collections.Counter(chainIds).most_common()) > 1
 
 
 def isLongRangeRestraint(atoms: List[dict], polySeq: Optional[List[dict]] = None) -> bool:

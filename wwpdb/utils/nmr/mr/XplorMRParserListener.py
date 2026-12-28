@@ -65,7 +65,9 @@ try:
     from wwpdb.utils.nmr.nef.NefTranslator import NefTranslator
     from wwpdb.utils.nmr.io.CifReader import CifReader
     from wwpdb.utils.nmr.mr.XplorMRParser import XplorMRParser
-    from wwpdb.utils.nmr.mr.BaseStackedMRParserListener import BaseStackedMRParserListener, appendUniqueAtoms
+    from wwpdb.utils.nmr.mr.BaseStackedMRParserListener import (BaseStackedMRParserListener,
+                                                                appendUniqueAtoms,
+                                                                getWhileLoopValues)
     from wwpdb.utils.nmr.mr.ParserListenerUtil import (toRegEx,
                                                        uniqueAtomDicts,
                                                        copyFactor,
@@ -74,6 +76,7 @@ try:
                                                        hasInterChainRestraint,
                                                        isIdenticalRestraint,
                                                        isLongRangeRestraint,
+                                                       isInterChainRestraint,
                                                        isDefinedSegmentRestraint,
                                                        isAsymmetricRangeRestraint,
                                                        isAmbigAtomSelection,
@@ -130,7 +133,9 @@ except ImportError:
     from nmr.nef.NefTranslator import NefTranslator
     from nmr.io.CifReader import CifReader
     from nmr.mr.XplorMRParser import XplorMRParser
-    from nmr.mr.BaseStackedMRParserListener import BaseStackedMRParserListener, appendUniqueAtoms
+    from nmr.mr.BaseStackedMRParserListener import (BaseStackedMRParserListener,
+                                                    appendUniqueAtoms,
+                                                    getWhileLoopValues)
     from nmr.mr.ParserListenerUtil import (toRegEx,
                                            uniqueAtomDicts,
                                            copyFactor,
@@ -139,6 +144,7 @@ except ImportError:
                                            hasInterChainRestraint,
                                            isIdenticalRestraint,
                                            isLongRangeRestraint,
+                                           isInterChainRestraint,
                                            isDefinedSegmentRestraint,
                                            isAsymmetricRangeRestraint,
                                            isAmbigAtomSelection,
@@ -183,6 +189,8 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
     def enterXplor_nih_mr(self, ctx: XplorMRParser.Xplor_nih_mrContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#xplor_nih_mr.
         """
+
+        self.resetLoop()
 
     def exitXplor_nih_mr(self, ctx: XplorMRParser.Xplor_nih_mrContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#xplor_nih_mr.
@@ -1572,7 +1580,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                                                                            self.getCurrentRestraint())
                         self.f.append(err)
 
-                    if angleName in EMPTY_VALUE and atomSelTotal != 4 and not in_loop:
+                    if angleName in EMPTY_VALUE and isInterChainRestraint(atoms):
                         continue
 
                     fixedAngleName = angleName
@@ -1606,7 +1614,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                                                                        self.getCurrentRestraint())
                     self.f.append(err)
 
-                if angleName in EMPTY_VALUE and atomSelTotal != 4 and not in_loop:
+                if angleName in EMPTY_VALUE and isInterChainRestraint(atoms):
                     continue
 
                 if isinstance(combinationId, int):
@@ -8032,18 +8040,21 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate:
+                    if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['type_symbol'] = [v.upper() for v in val]
                         else:
                             self.factor['type_symbol'] = [val.upper()]
+                        if self.in_loop:
+                            self.factor['evaluate_for'] = (symbol_name, 'type_symbol')
                     elif symbol_name in self.evaluateFor:
                         val = self.evaluateFor[symbol_name]
                         if isinstance(val, list):
                             self.factor['type_symbol'] = [v.upper() for v in val]
                         else:
                             self.factor['type_symbol'] = [val.upper()]
+                        self.factor['evaluate_for'] = (symbol_name, 'type_symbol')
                     else:
                         self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                       f"The symbol {symbol_name!r} is not defined.")
@@ -8085,7 +8096,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 __factor = None
                 if 'atom_id' in self.factor or 'atom_ids' in self.factor:
                     __factor = copy.copy(self.factor)
-                    self.consumeFactor_expressions("'name' clause", False)
+                    self.consumeFactor_expressions("'name' clause", self.in_loop or ctx.Colon() or ctx.Symbol_name())
                     eval_factor = True
 
                 if not eval_factor and 'atom_selection' in self.factor:
@@ -8117,18 +8128,21 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate:
+                    if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['atom_id'] = val
                         else:
                             self.factor['atom_id'] = [val]
+                        if self.in_loop:
+                            self.factor['evaluate_for'] = (symbol_name, 'atom_id')
                     elif symbol_name in self.evaluateFor:
                         val = self.evaluateFor[symbol_name]
                         if isinstance(val, list):
                             self.factor['atom_id'] = val
                         else:
                             self.factor['atom_id'] = [val]
+                        self.factor['evaluate_for'] = (symbol_name, 'atom_id')
                     else:
                         self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                       f"The symbol {symbol_name!r} is not defined.")
@@ -8435,14 +8449,15 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 eval_factor = False
                 if 'seq_id' in self.factor or 'seq_ids' in self.factor:
                     __factor = copy.copy(self.factor)
-                    self.consumeFactor_expressions("'residue' clause", False)
+                    self.consumeFactor_expressions("'residue' clause",
+                                                   self.in_loop or ctx.Colon() or ctx.Integers() or ctx.Symbol_name())
                     eval_factor = True
 
                 if not eval_factor and 'atom_selection' in self.factor:
                     self.factor = {}
 
                 if ctx.Colon():  # range expression
-                    self.factor['seq_id'] = list(range(int(str(ctx.Integer(0))), int(str(ctx.Integer(0))) + 1))
+                    self.factor['seq_id'] = list(range(int(str(ctx.Integer(0))), int(str(ctx.Integer(1))) + 1))
 
                 elif ctx.Integer(0):
                     self.factor['seq_id'] = [int(str(ctx.Integer(0)))]
@@ -8452,18 +8467,21 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate:
+                    if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['seq_id'] = [v if isinstance(v, int) else int(v) for v in val]
                         else:
                             self.factor['seq_id'] = [val if isinstance(val, int) else int(val)]
+                        if self.in_loop:
+                            self.factor['evaluate_for'] = (symbol_name, 'seq_id')
                     elif symbol_name in self.evaluateFor:
                         val = self.evaluateFor[symbol_name]
                         if isinstance(val, list):
                             self.factor['seq_id'] = [v if isinstance(v, int) else int(v) for v in val]
                         else:
                             self.factor['seq_id'] = [val if isinstance(val, int) else int(val)]
+                        self.factor['evaluate_for'] = (symbol_name, 'seq_id')
                     else:
                         self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                       f"The symbol {symbol_name!r} is not defined.")
@@ -8511,7 +8529,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 eval_factor = False
                 if 'comp_id' in self.factor or 'comp_ids' in self.factor:
                     __factor = copy.copy(self.factor)
-                    self.consumeFactor_expressions("'resname' clause", False)
+                    self.consumeFactor_expressions("'resname' clause", self.in_loop or ctx.Colon() or ctx.Symbol_name())
                     eval_factor = True
 
                 if not eval_factor and 'atom_selection' in self.factor:
@@ -8528,18 +8546,21 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
                 elif ctx.Symbol_name():
                     symbol_name = str(ctx.Symbol_name())
-                    if symbol_name in self.evaluate:
+                    if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                         val = self.evaluate[symbol_name]
                         if isinstance(val, list):
                             self.factor['comp_id'] = [v.upper() for v in val]
                         else:
                             self.factor['comp_id'] = [val.upper()]
+                        if self.in_loop:
+                            self.factor['evaluate_for'] = (symbol_name, 'comp_id')
                     elif symbol_name in self.evaluateFor:
                         val = self.evaluateFor[symbol_name]
                         if isinstance(val, list):
                             self.factor['comp_id'] = [v.upper() for v in val]
                         else:
                             self.factor['comp_id'] = [val.upper()]
+                        self.factor['evaluate_for'] = (symbol_name, 'comp_id')
                     else:
                         self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                       f"The symbol {symbol_name!r} is not defined.")
@@ -8580,7 +8601,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 eval_factor = False
                 if 'chain_id' in self.factor:
                     __factor = copy.copy(self.factor)
-                    self.consumeFactor_expressions("'segidentifier' clause", False)
+                    self.consumeFactor_expressions("'segidentifier' clause", self.in_loop or ctx.Colon() or ctx.Symbol_name())
                     eval_factor = True
 
                 if not eval_factor and 'atom_selection' in self.factor:
@@ -8661,7 +8682,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                         self.factor['chain_id'].append(__chainId)
                     if ctx.Symbol_name():
                         symbol_name = chainId = str(ctx.Symbol_name())
-                        if symbol_name in self.evaluate:
+                        if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                             val = self.evaluate[symbol_name]
                             if isinstance(val, list):
                                 self.factor['chain_id'] = val
@@ -8669,6 +8690,8 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                     self.factor['segment_id'] = val[0]
                             else:
                                 self.factor['chain_id'] = [val]
+                            if self.in_loop:
+                                self.factor['evaluate_for'] = (symbol_name, 'chain_id')
                         elif symbol_name in self.evaluateFor:
                             val = self.evaluateFor[symbol_name]
                             if isinstance(val, list):
@@ -8677,6 +8700,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                     self.factor['segment_id'] = val[0]
                             else:
                                 self.factor['chain_id'] = [val]
+                            self.factor['evaluate_for'] = (symbol_name, 'chain_id')
                         else:
                             self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
                                           f"The symbol {symbol_name!r} is not defined.")
@@ -8856,7 +8880,11 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
         elif ctx.Symbol_name():
             symbol_name = str(ctx.Symbol_name())
-            if symbol_name in self.evaluate:
+            if symbol_name in self.evaluateFor or isinstance(self.evaluate.get(symbol_name), list):
+                self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
+                              f"The symbol {symbol_name!r} varies per loop iteration, which is not supported here.")
+                self.numberSelection.append(None)
+            elif symbol_name in self.evaluate:
                 self.numberSelection.append(float(self.evaluate[symbol_name]))
             else:
                 self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
@@ -8879,7 +8907,11 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
         elif ctx.Symbol_name():
             symbol_name = str(ctx.Symbol_name())
-            if symbol_name in self.evaluate:
+            if symbol_name in self.evaluateFor or isinstance(self.evaluate.get(symbol_name), list):
+                self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
+                              f"The symbol {symbol_name!r} varies per loop iteration, which is not supported here.")
+                self.integerSelection.append(None)
+            elif symbol_name in self.evaluate:
                 self.integerSelection.append(int(self.evaluate[symbol_name]))
             else:
                 self.f.append(f"[Unsupported data] {self.getCurrentRestraint()}"
@@ -9136,7 +9168,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
             self.stackVflc.append(str(ctx.Double_quote_string_VE()).strip('"').strip())
         elif ctx.Symbol_name_VE():
             symbol_name = str(ctx.Symbol_name_VE())
-            if symbol_name in self.evaluate:
+            if symbol_name in self.evaluate and symbol_name not in self.evaluateFor:
                 self.stackVflc.append(self.evaluate[symbol_name])
             elif symbol_name in self.evaluateFor:
                 self.stackVflc.append(self.evaluateFor[symbol_name])
@@ -9191,8 +9223,6 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
         elif len_stack_vflc == 2:
             n = self.stackVflc[1]
 
-            is_loop_symbol = self.in_loop and self.loopSymbolName == self.cur_symbol_name and self.reasons is None
-
             if self.cur_vflc_op_code in ('', '+', '-', '*', '/', '^'):
                 if isinstance(s, list) and not isinstance(n, list):
                     if self.cur_vflc_op_code in ('', '+'):
@@ -9230,16 +9260,8 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 else:
                     if self.cur_vflc_op_code in ('', '+'):
                         self.evaluate[self.cur_symbol_name] = s + n
-                        if is_loop_symbol and abs(n) != 1:
-                            if 'loop_symbol_abs_step' not in self.reasonsForReParsing:
-                                self.reasonsForReParsing['loop_symbol_abs_step'] = {}
-                            self.reasonsForReParsing['loop_symbol_abs_step'][self.cur_symbol_name] = abs(n)
                     elif self.cur_vflc_op_code == '-':
                         self.evaluate[self.cur_symbol_name] = s - n
-                        if is_loop_symbol and abs(n) != 1:
-                            if 'loop_symbol_abs_step' not in self.reasonsForReParsing:
-                                self.reasonsForReParsing['loop_symbol_abs_step'] = {}
-                            self.reasonsForReParsing['loop_symbol_abs_step'][self.cur_symbol_name] = abs(n)
                     elif self.cur_vflc_op_code == '*':
                         self.evaluate[self.cur_symbol_name] = s * n
                     elif self.cur_vflc_op_code == '/':
@@ -9249,6 +9271,8 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
             else:
                 self.evaluate[self.cur_symbol_name] = s
+
+        self.noteLoopDependency()  # 2m54
 
         self.stackVflc.clear()
 
@@ -9308,248 +9332,157 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
         """ Enter a parse tree produced by XplorMRParser#noe_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitNoe_assign_loop(self, ctx: XplorMRParser.Noe_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#noe_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterDihedral_assign_loop(self, ctx: XplorMRParser.Dihedral_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#dihedral_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitDihedral_assign_loop(self, ctx: XplorMRParser.Dihedral_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#dihedral_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterSani_assign_loop(self, ctx: XplorMRParser.Sani_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#sani_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitSani_assign_loop(self, ctx: XplorMRParser.Sani_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#sani_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterXadc_assign_loop(self, ctx: XplorMRParser.Xadc_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#xadc_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitXadc_assign_loop(self, ctx: XplorMRParser.Xadc_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#xadc_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterCoup_assign_loop(self, ctx: XplorMRParser.Coup_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#coup_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitCoup_assign_loop(self, ctx: XplorMRParser.Coup_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#coup_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterCarbon_shift_assign_loop(self, ctx: XplorMRParser.Carbon_shift_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#carbon_shift_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitCarbon_shift_assign_loop(self, ctx: XplorMRParser.Carbon_shift_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#carbon_shift_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterColl_assign_loop(self, ctx: XplorMRParser.Coll_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#coll_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitColl_assign_loop(self, ctx: XplorMRParser.Coll_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#coll_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterCsa_assign_loop(self, ctx: XplorMRParser.Csa_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#csa_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitCsa_assign_loop(self, ctx: XplorMRParser.Csa_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#csa_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterPre_assign_loop(self, ctx: XplorMRParser.Pre_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#pre_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitPre_assign_loop(self, ctx: XplorMRParser.Pre_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#pre_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterPcs_assign_loop(self, ctx: XplorMRParser.Pcs_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#pcs_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitPcs_assign_loop(self, ctx: XplorMRParser.Pcs_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#pcs_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterHbond_assign_loop(self, ctx: XplorMRParser.Hbond_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#hbond_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitHbond_assign_loop(self, ctx: XplorMRParser.Hbond_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#hbond_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterHbond_db_assign_loop(self, ctx: XplorMRParser.Hbond_db_assign_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#hbond_db_assign_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitHbond_db_assign_loop(self, ctx: XplorMRParser.Hbond_db_assign_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#hbond_db_assign_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterPlanar_group_loop(self, ctx: XplorMRParser.Planar_group_loopContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#planar_group_loop.
         """
 
-        self.in_loop = True
+        self.enterLoop()
 
     def exitPlanar_group_loop(self, ctx: XplorMRParser.Planar_group_loopContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#planar_group_loop.
         """
 
-        if self.loopSymbolName in self.evaluateFor:
-            del self.evaluateFor[self.loopSymbolName]
-
-        self.attributeWhileEnd.clear()
-
-        self.loopSymbolName = None
-
-        self.in_loop = False
+        self.exitLoop()
 
     def enterFor_condition(self, ctx: XplorMRParser.For_conditionContext):  # pylint: disable=unused-argument
         """ Enter a parse tree produced by XplorMRParser#for_condition.
@@ -9619,7 +9552,10 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
             return
 
         symbol_name = self.loopSymbolName
-        self.evaluateFor[symbol_name] = []
+
+        # consume the end value: do not leave it to the condition of a nested loop
+        attributes = self.attributeWhileEnd[:]
+        self.attributeWhileEnd.clear()
 
         if symbol_name in self.evaluate:
             if isinstance(self.evaluate[symbol_name], int):
@@ -9633,15 +9569,19 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                           f"The symbol {symbol_name!r} is not bound before 'while' statement.")
             return
 
-        if len(self.attributeWhileEnd) == 0:
+        idx = 0
+        while ctx.Arithmetic_ops_CW(idx):
+            idx += 1
+
+        if len(attributes) != idx + 1:  # an attribute was not an integer
             return
 
-        evaluate_while_end = self.attributeWhileEnd[0]
+        evaluate_while_end = attributes[0]
 
         idx = 0
         while ctx.Arithmetic_ops_CW(idx):
             code = str(ctx.Arithmetic_ops_CW(idx))
-            v = self.attributeWhileEnd[idx + 1]
+            v = attributes[idx + 1]
 
             if code == '+':
                 evaluate_while_end += v
@@ -9657,20 +9597,13 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
 
         step = 1
         if self.reasons is not None and 'loop_symbol_abs_step' in self.reasons\
-           and symbol_name in self.reasons['loop_symbol_abs_step']:
-            step = self.reasons['loop_symbol_abs_step'][symbol_name]
+           and self.loopId in self.reasons['loop_symbol_abs_step']:
+            step = self.reasons['loop_symbol_abs_step'][self.loopId]
 
-        if evaluate_while_begin < evaluate_while_end:
-            if opCode == '<':
-                self.evaluateFor[symbol_name] = list(range(evaluate_while_begin, evaluate_while_end, step))
-            elif opCode in ('<=', '#'):
-                self.evaluateFor[symbol_name] = list(range(evaluate_while_begin, evaluate_while_end + 1, step))
+        values = getWhileLoopValues(evaluate_while_begin, evaluate_while_end, opCode, step)
 
-        elif evaluate_while_begin > evaluate_while_end:
-            if opCode == '>':
-                self.evaluateFor[symbol_name] = reversed(list(range(evaluate_while_end + 1, evaluate_while_begin + 1, step)))
-            elif opCode in ('>=', '#'):
-                self.evaluateFor[symbol_name] = reversed(list(range(evaluate_while_end, evaluate_while_begin + 1, step)))
+        if len(values) > 0:
+            self.evaluateFor[symbol_name] = values
 
     def enterAttribute_cw(self, ctx: XplorMRParser.Attribute_cwContext):
         """ Enter a parse tree produced by XplorMRParser#attribute_cw.
@@ -9679,7 +9612,7 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
         if ctx.Symbol_name_CW():
             symbol_name = str(ctx.Symbol_name_CW())
             if symbol_name in self.evaluate:
-                if isinstance(self.evaluate[symbol_name], int):
+                if isinstance(self.evaluate[symbol_name], int) and symbol_name not in self.evaluateFor:
                     self.attributeWhileEnd.append(self.evaluate[symbol_name])
                 else:
                     self.f.append("[Unsupported data] "
@@ -9687,6 +9620,9 @@ class XplorMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
             else:
                 self.f.append("[Unsupported data] "
                               f"The symbol {symbol_name!r} is not bound before 'while' statement.")
+
+        else:
+            self.attributeWhileEnd.append(int(str(ctx.Integer_CW())))
 
     def exitAttribute_cw(self, ctx: XplorMRParser.Attribute_cwContext):  # pylint: disable=unused-argument
         """ Exit a parse tree produced by XplorMRParser#attribute_cw.

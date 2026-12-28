@@ -413,6 +413,23 @@ def appendUniqueAtoms(dst: list, src: list) -> None:
 AMBIGUOUS_LOOP_SEQ_OFFSET = 'ambiguous'
 
 
+def getWhileLoopValues(begin: int, end: int, op_code: str, step: int = 1) -> List[int]:
+    """ Return the values that the loop symbol of a WHILE loop takes, from its initial value 'begin', the condition
+        '$symbol op_code end' ('#' means 'not equal'), and the absolute step per iteration.
+    """
+
+    if op_code in ('<', '<='):
+        return list(range(begin, end + (op_code == '<='), step))
+
+    if op_code in ('>', '>='):
+        return list(range(begin, end - (op_code == '>='), -step))
+
+    if op_code == '#':
+        return list(range(begin, end, step if begin < end else -step))
+
+    return []
+
+
 def getLoopSeqOffset(loopValues: Any, seqIds: List[int]) -> Optional[Any]:
     """ Return the constant offset of residue numbers 'seqIds', evaluated from a symbol inside a FOR/WHILE loop, from
         the values of the loop symbol 'loopValues', e.g. 0 for 'resid $n' and 1 for 'resid $m' with 'evaluate ($m = $n + 1)'.
@@ -426,45 +443,6 @@ def getLoopSeqOffset(loopValues: Any, seqIds: List[int]) -> Optional[Any]:
     offsets = {s - v for s, v in zip(seqIds, loopValues)}
 
     return offsets.pop() if len(offsets) == 1 else AMBIGUOUS_LOOP_SEQ_OFFSET
-
-
-def zipLoopAtomSelections(selections: List[list], offsets: List[Optional[Any]]) -> Optional[List[tuple]]:
-    """ Return atom tuples of a restraint inside a FOR/WHILE loop, combined per loop iteration as XPLOR-NIH/CNS does:
-        an atom of a selection that depends on the loop symbol belongs to the iteration 'seq_id - offset', a selection
-        that does not depend on it (offset None) belongs to every iteration, and an iteration where any selection is
-        empty yields nothing, e.g. a guanine whose H21 is not instantiated in the coordinates.
-        Return None if the iterations cannot be told apart, so that the caller keeps pairing the selections by position.
-    """
-
-    if len(selections) != len(offsets) or AMBIGUOUS_LOOP_SEQ_OFFSET in offsets or all(o is None for o in offsets):
-        return None
-
-    groups = []
-    iterations = {}
-
-    for atoms, offset in zip(selections, offsets):
-        if offset is None:
-            groups.append(None)
-            continue
-        group = {}
-        for atom in atoms:
-            if not isinstance(atom, dict) or not isinstance(atom.get('seq_id'), int):
-                return None
-            key = atom['seq_id'] - offset
-            if key not in group:
-                group[key] = []
-                iterations[key] = None
-            group[key].append(atom)
-        groups.append(group)
-
-    tuples = []
-
-    for key in iterations:
-        members = [atoms if group is None else group.get(key, []) for atoms, group in zip(selections, groups)]
-        if all(len(m) > 0 for m in members):
-            tuples.extend(itertools.product(*members))
-
-    return tuples
 
 
 class BaseStackedMRParserListener():
@@ -786,6 +764,7 @@ class BaseStackedMRParserListener():
     evaluateWhileEnd = {}
     loopSymbolName = None
     attributeWhileEnd = []
+    evaluateDependency = {}  # derived symbol -> (primary loop symbol, values), see noteLoopDependency()
 
     # Hydrogen bond database restraint
     donor_columnSel = -1
@@ -793,6 +772,9 @@ class BaseStackedMRParserListener():
 
     # loop control statement
     in_loop = False
+    loopStack = []  # (loopSymbolName, loopId) of the outer loops
+    loopId = 0  # serial number of the current loop in a file
+    loopCount = 0
 
     # offset of the residue numbers of each atom selection from the loop symbol (see getLoopSeqOffset())
     loopSelOffsets = {}
@@ -1253,6 +1235,165 @@ class BaseStackedMRParserListener():
         self.loopSelOffsets[idx] = self.loopSeqOffsetPending
         self.loopSeqOffsetPending = None
 
+    def resetLoop(self) -> None:
+        """ Forget the loop state left by a previous file, because the state is shared among listeners.
+        """
+
+        self.evaluateFor.clear()
+        self.evaluateDependency.clear()
+        self.attributeWhileEnd.clear()
+        self.loopStack.clear()
+        self.loopId = self.loopCount = 0
+        self.loopSymbolName = None
+        self.in_loop = False
+
+    def enterLoop(self) -> None:
+        """ Enter a FOR/WHILE loop, which may be nested.
+        """
+
+        self.loopStack.append((self.loopSymbolName, self.loopId))
+        self.loopCount += 1
+        self.loopId = self.loopCount
+        self.loopSymbolName = None
+        self.in_loop = True
+
+    def exitLoop(self) -> None:
+        """ Exit a FOR/WHILE loop, and restore the state of the outer loop.
+        """
+
+        self.evaluateFor.pop(self.loopSymbolName, None)
+        self.attributeWhileEnd.clear()
+        self.loopSymbolName, self.loopId = self.loopStack.pop() if len(self.loopStack) > 0 else (None, 0)
+        self.in_loop = len(self.loopStack) > 0
+
+    def noteLoopSymbolUpdate(self) -> None:
+        """ Follow an update of a loop symbol inside its loop, e.g. 'evaluate ($n = $n + 1)' of a WHILE loop.
+        """
+
+        symbol_name = self.cur_symbol_name
+        values = self.evaluate.get(symbol_name)
+
+        if not isinstance(values, list) or len(values) == 0:
+            return
+
+        if self.reasons is None and symbol_name == self.loopSymbolName\
+           and self.cur_vflc_op_code in ('', '+', '-') and len(self.stackVflc) == 2:
+            step = next((abs(n) for n in self.stackVflc if isinstance(n, int)), 1)
+            if step > 1:
+                if 'loop_symbol_abs_step' not in self.reasonsForReParsing:
+                    self.reasonsForReParsing['loop_symbol_abs_step'] = {}
+                self.reasonsForReParsing['loop_symbol_abs_step'][self.loopId] = step
+
+        self.evaluateFor[symbol_name] = values  # for the rest of the loop body
+        self.evaluate[symbol_name] = values[-1]  # after the loop
+
+    def noteLoopDependency(self) -> None:
+        """ Note the primary loop symbol from which the current 'evaluate' statement inside a FOR/WHILE loop derives its
+            symbol, directly or through other derived symbols, e.g. $n for both $m and $l with 'evaluate ($m = $n + 1)' and
+            'evaluate ($l = 1 + $m)'. The values of a derived symbol are aligned with those of the primary loop symbol.
+        """
+
+        symbol_name = self.cur_symbol_name
+
+        if symbol_name in self.evaluateFor:
+            self.noteLoopSymbolUpdate()
+            return
+
+        values = self.evaluate.get(symbol_name)
+
+        # the operands are the same list objects as the values of their symbols
+        loop_symbols = set()
+        for operand in self.stackVflc:
+            if isinstance(operand, list):
+                loop_symbols.add(next((k for k, v in self.evaluateFor.items() if v is operand),
+                                      next((k for k, v in self.evaluateDependency.values() if v is operand), None)))
+
+        self.evaluateDependency.pop(symbol_name, None)
+
+        if not self.in_loop or len(loop_symbols) != 1:
+            return
+
+        loop_symbol = loop_symbols.pop()
+
+        if loop_symbol not in (None, symbol_name) and isinstance(values, list)\
+           and isinstance(self.evaluateFor.get(loop_symbol), list) and len(values) == len(self.evaluateFor[loop_symbol]):
+            self.evaluateDependency[symbol_name] = (loop_symbol, values)
+
+    def getPrimaryLoopSymbol(self, symbol_name: str) -> Optional[str]:
+        """ Return the primary loop symbol that drives a given symbol (see noteLoopDependency()),
+            or None if the symbol does not change per loop iteration.
+        """
+
+        if symbol_name in self.evaluateFor:
+            return symbol_name
+
+        return self.evaluateDependency[symbol_name][0] if symbol_name in self.evaluateDependency else None
+
+    def __zipNestedLoopAtomSelections(self, selections: List[list], loop_symbols: List[Optional[str]]) -> Optional[List[tuple]]:
+        """ Return atom tuples of a restraint inside nested loops: every combination of the iterations of the primary loop
+            symbols, where the atom selections driven by the same primary loop symbol advance together.
+            Return None if the iterations cannot be told apart.
+        """
+
+        lengths = {}
+        for atoms, loop_symbol in zip(selections, loop_symbols):
+            if loop_symbol is not None and lengths.setdefault(loop_symbol, len(atoms)) != len(atoms):
+                return None
+
+        tuples = []
+
+        for iteration in itertools.product(*(range(length) for length in lengths.values())):
+            idx = dict(zip(lengths, iteration))
+            tuples.extend(itertools.product(*(atoms if loop_symbol is None else [atoms[idx[loop_symbol]]]
+                                              for atoms, loop_symbol in zip(selections, loop_symbols))))
+
+        return tuples
+
+    def zipLoopAtomSelections(self, selections: List[list], offsets: List[Optional[Any]]) -> Optional[List[tuple]]:
+        """ Return atom tuples of a restraint inside a FOR/WHILE loop, combined per loop iteration as XPLOR-NIH/CNS does:
+            an atom of a selection that depends on the loop symbol belongs to the iteration 'seq_id - offset', a selection
+            that does not depend on it (offset None) belongs to every iteration, and an iteration where any selection is
+            empty yields nothing, e.g. a guanine whose H21 is not instantiated in the coordinates.
+            Return None if the iterations cannot be told apart, so that the caller keeps pairing the selections by position.
+        """
+
+        # https://github.com/yokochi47/bmrb-extract/issues/140 (nested-two-by-two)
+        if all(len(atoms) > 0 and 'evaluate_for' in atoms[0] for atoms in selections):
+            loop_symbols = [self.getPrimaryLoopSymbol(atoms[0]['evaluate_for'][0]) for atoms in selections]
+
+            if len(set(loop_symbols) - {None}) > 1:  # nested
+                return self.__zipNestedLoopAtomSelections(selections, loop_symbols)
+
+        if len(selections) != len(offsets) or AMBIGUOUS_LOOP_SEQ_OFFSET in offsets or all(o is None for o in offsets):
+            return None
+
+        groups = []
+        iterations = {}
+
+        for atoms, offset in zip(selections, offsets):
+            if offset is None:
+                groups.append(None)
+                continue
+            group = {}
+            for atom in atoms:
+                if not isinstance(atom, dict) or not isinstance(atom.get('seq_id'), int):
+                    return None
+                key = atom['seq_id'] - offset
+                if key not in group:
+                    group[key] = []
+                    iterations[key] = None
+                group[key].append(atom)
+            groups.append(group)
+
+        tuples = []
+
+        for key in iterations:
+            members = [atoms if group is None else group.get(key, []) for atoms, group in zip(selections, groups)]
+            if all(len(m) > 0 for m in members):
+                tuples.extend(itertools.product(*members))
+
+        return tuples
+
     def getLoopAtomTuples(self, *selections: list) -> Optional[List[tuple]]:
         """ Return atom tuples of atom selections inside a FOR/WHILE loop combined per loop iteration,
             or None if the iterations cannot be told apart (see zipLoopAtomSelections()).
@@ -1266,7 +1407,7 @@ class BaseStackedMRParserListener():
                 return None
             offsets.append(self.loopSelOffsets.get(idx))
 
-        return zipLoopAtomSelections(list(selections), offsets)
+        return self.zipLoopAtomSelections(list(selections), offsets)
 
     def zipLoopSelections(self, *selections: list) -> Any:
         """ Return atom tuples of atom selections inside a FOR/WHILE loop: combined per loop iteration if the
@@ -3029,7 +3170,7 @@ class BaseStackedMRParserListener():
         if lower_limit is not None and upper_limit is not None and lower_limit == upper_limit:
             self.f.append(f"[Range value warning] {self.getCurrentRestraint()}"
                           f"The lower limit value='{lower_limit:.3f}' "
-                          f"must not equal to the upper limit value='{upper_limit:.3f}'.")
+                          f"should not equal to the upper limit value='{upper_limit:.3f}'.")
 
         if lower_limit is not None and upper_limit is not None\
            and lower_limit <= DIST_AMBIG_LOW and upper_limit <= DIST_AMBIG_LOW:
@@ -3821,17 +3962,19 @@ class BaseStackedMRParserListener():
             if isinstance(atom_sel0, str) and atom_sel0 == '*':
                 return _factor
 
-        factor_has_is_poly = factor_has_auth_atom_id = factor_has_segment_id =\
-            atomsel_has_is_poly = atomsel_has_auth_atom_id = atomsel_has_segment_id = None
+        factor_has_is_poly = factor_has_auth_atom_id = factor_has_segment_id = factor_has_eval_for =\
+            atomsel_has_is_poly = atomsel_has_auth_atom_id = atomsel_has_segment_id = atomsel_has_eval_for = None
         if len(_factor['atom_selection']) > 0:
             _atom_sel0 = _factor['atom_selection'][0]
             factor_has_is_poly = 'is_poly' in _atom_sel0
             factor_has_auth_atom_id = 'auth_atom_id' in _atom_sel0
             factor_has_segment_id = 'segment_id' in _atom_sel0
+            factor_has_eval_for = 'evaluate_for' in _atom_sel0
         if atomSelection is not None and len(atomSelection) > 0:
             atomsel_has_is_poly = 'is_poly' in atom_sel0
             atomsel_has_auth_atom_id = 'auth_atom_id' in atom_sel0
             atomsel_has_segment_id = 'segment_id' in atom_sel0
+            atomsel_has_eval_for = 'evaluate_for' in atom_sel0
 
         refAtomSelection = _factor['atom_selection']
         if factor_has_is_poly != atomsel_has_is_poly\
@@ -3873,6 +4016,17 @@ class BaseStackedMRParserListener():
                     segment_id = atom_sel0['segment_id']
                     for _atom in refAtomSelection:
                         _atom['segment_id'] = segment_id
+                    _factor['atom_selection'] = refAtomSelection
+            # https://github.com/yokochi47/bmrb-extract/issues/140 (nested-two-by-two)
+            if factor_has_eval_for != atomsel_has_eval_for:
+                if factor_has_eval_for:
+                    evaluate_for = _atom_sel0['evaluate_for']
+                    for _atom in atomSelection:
+                        _atom['evaluate_for'] = evaluate_for
+                if atomsel_has_eval_for:
+                    evaluate_for = atom_sel0['evaluate_for']
+                    for _atom in refAtomSelection:
+                        _atom['evaluate_for'] = evaluate_for
                     _factor['atom_selection'] = refAtomSelection
 
         # hashed index of atomSelection once the inputs are large, built after the in-place edits above;
@@ -3951,6 +4105,8 @@ class BaseStackedMRParserListener():
         hasAuthAtomId2 = any(True for _atom in slice2 if 'auth_atom_id' in _atom)
         hasSegmentId1 = any(True for _atom in slice1 if 'segment_id' in _atom)
         hasSegmentId2 = any(True for _atom in slice2 if 'segment_id' in _atom)
+        hasEvalFor1 = any(True for _atom in slice1 if 'evaluate_for' in _atom)
+        hasEvalFor2 = any(True for _atom in slice2 if 'evaluate_for' in _atom)
 
         if hasSegmentId1 != hasSegmentId2:
             if hasSegmentId1:
@@ -3961,6 +4117,17 @@ class BaseStackedMRParserListener():
                 segmentId = next(_atom['segment_id'] for _atom in _selection2 if 'segment_id' in _atom)
                 for _atom in _selection1:
                     _atom['segment_id'] = segmentId
+
+        # https://github.com/yokochi47/bmrb-extract/issues/140 (nested-two-by-two)
+        if hasEvalFor1 != hasEvalFor2:
+            if hasEvalFor1:
+                evalFor = next(_atom['evaluate_for'] for _atom in _selection1 if 'evaluate_for' in _atom)
+                for _atom in _selection2:
+                    _atom['evaluate_for'] = evalFor
+            else:
+                evalFor = next(_atom['evaluate_for'] for _atom in _selection2 if 'evaluate_for' in _atom)
+                for _atom in _selection1:
+                    _atom['evaluate_for'] = evalFor
 
         # Delegate to a size-adaptive helper: a plain O(N*M) list scan for the common small
         # selections, an O(N+M) hashed index once the inputs are large (these can reach ~1e5
@@ -4557,6 +4724,21 @@ class BaseStackedMRParserListener():
                         nucleotide = self.csStat.getTypeOfCompId(compId)[1]
                         refAtomIdList = [cca['atom_id'] for cca in self.ccU.lastAtomDictList]
                         tmpAtomId = _factor['atom_ids'][0].upper()
+                        if tmpAtomId[0] in ('1', '2', '3'):
+                            tmpAtomId = tmpAtomId[1:] + tmpAtomId[0]
+                        # https://github.com/yokochi47/bmrb-extract/issues/138
+                        if nucleotide:
+                            atomId = _factor['atom_ids'][0]
+                            if atomId[0] in ('1', '2', '3'):
+                                atomId = atomId[1:] + atomId[0]
+                            if atomId.endswith('*'):
+                                pass  # D_1300052942
+                            elif '*' in atomId:
+                                _atomId = atomId.replace("*", "'")
+                                _atomId_ = translateToStdAtomName(_atomId, compId, ccU=self.ccU, unambig=True)
+                                if _atomId_ in refAtomIdList:
+                                    _atomIdSelect.add(_atomId_)
+                                    continue
                         if lenAtomIds == 1:
                             atomId = _atomId = translateToStdAtomName(tmpAtomId, compId, refAtomIdList,
                                                                       ccU=self.ccU, unambig=unambig)
@@ -4829,6 +5011,21 @@ class BaseStackedMRParserListener():
                         nucleotide = self.csStat.getTypeOfCompId(compId)[1]
                         refAtomIdList = [cca['atom_id'] for cca in self.ccU.lastAtomDictList]
                         tmpAtomId = _factor['atom_ids'][0].upper()
+                        if tmpAtomId[0] in ('1', '2', '3'):
+                            tmpAtomId = tmpAtomId[1:] + tmpAtomId[0]
+                        # https://github.com/yokochi47/bmrb-extract/issues/138
+                        if nucleotide:
+                            atomId = _factor['atom_ids'][0]
+                            if atomId[0] in ('1', '2', '3'):
+                                atomId = atomId[1:] + atomId[0]
+                            if atomId.endswith('"'):
+                                pass  # D_1300052942
+                            elif '*' in atomId:
+                                _atomId = atomId.replace("*", "'")
+                                _atomId_ = translateToStdAtomName(_atomId, compId, ccU=self.ccU, unambig=True)
+                                if _atomId_ in refAtomIdList:
+                                    _atomIdSelect.add(_atomId_)
+                                    continue
                         if lenAtomIds == 1:
                             atomId = _atomId = translateToStdAtomName(tmpAtomId, compId, refAtomIdList,
                                                                       ccU=self.ccU, unambig=unambig)
@@ -5260,6 +5457,8 @@ class BaseStackedMRParserListener():
 
         if 'segment_id' in _factor:
             del _factor['segment_id']
+        if 'evaluate_for' in _factor:
+            del _factor['evaluate_for']
         if 'atom_ids' in _factor:
             del _factor['atom_ids']
         if 'atom_not_specified' in _factor:
@@ -6210,6 +6409,8 @@ class BaseStackedMRParserListener():
                                                      'atom_id': _atomId, 'is_poly': isPolySeq}
                                         if 'alt_chain_id' in _factor and not self.cur_union_expr:
                                             selection['segment_id'] = _factor['alt_chain_id']
+                                        if 'evaluate_for' in _factor and not self.cur_union_expr:
+                                            selection['evaluate_for'] = _factor['evaluate_for']
                                         if len(self.__cur_auth_atom_id) > 0:
                                             selection['auth_atom_id'] = self.__cur_auth_atom_id
                                         if not atomSpecified or not seqSpecified:
@@ -7367,6 +7568,7 @@ class BaseStackedMRParserListener():
         """
 
         seqKey = (chainId, seqId)
+
         if asis:
             if cifCheck and compId is not None:
                 _seqKey = (chainId, seqId, compId)

@@ -53,6 +53,7 @@ try:
                                                        translateToStdAtomName,
                                                        hasInterChainRestraint,
                                                        isIdenticalRestraint,
+                                                       isInterChainRestraint,
                                                        isDefinedSegmentRestraint,
                                                        isAmbigAtomSelection,
                                                        getAltProtonIdInBondConstraint,
@@ -92,6 +93,7 @@ except ImportError:
                                            translateToStdAtomName,
                                            hasInterChainRestraint,
                                            isIdenticalRestraint,
+                                           isInterChainRestraint,
                                            isDefinedSegmentRestraint,
                                            isAmbigAtomSelection,
                                            getAltProtonIdInBondConstraint,
@@ -422,8 +424,6 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                      allow_ambig=True, allow_ambig_warn_title='Ambiguous dihedral angle')
             combinationId = '.' if len_f == len(self.f) else 0
 
-            atomSelTotal = sum(len(s) for s in self.atomSelectionSet)
-
             if isinstance(combinationId, int):
                 fixedAngleName = '.'
                 for atom1, atom2, atom3, atom4 in itertools.product(self.atomSelectionSet[0],
@@ -443,7 +443,7 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                                                                            self.getCurrentRestraint())
                         self.f.append(err)
 
-                    if angleName in EMPTY_VALUE and atomSelTotal != 4:
+                    if angleName in EMPTY_VALUE and isInterChainRestraint(atoms):
                         continue
 
                     fixedAngleName = angleName
@@ -473,7 +473,7 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                                                                                        self.getCurrentRestraint())
                     self.f.append(err)
 
-                if angleName in EMPTY_VALUE and atomSelTotal != 4:
+                if angleName in EMPTY_VALUE and isInterChainRestraint(atoms):
                     continue
 
                 if isinstance(combinationId, int):
@@ -2530,7 +2530,7 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                     print("  " * self.depth + "--> bynumber")
 
                 if ctx.Colon():  # range expression
-                    self.factor['atom_num'] = list(range(int(str(ctx.Integer(0))), int(str(ctx.Integer(0))) + 1))
+                    self.factor['atom_num'] = list(range(int(str(ctx.Integer(0))), int(str(ctx.Integer(1))) + 1))
 
                 elif ctx.Integer(0):
                     self.factor['atom_num'] = [int(str(ctx.Integer(0)))]
@@ -2582,7 +2582,7 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                     print("  " * self.depth + "--> ires")
 
                 if ctx.Colon():  # range expression
-                    self.factor['seq_id'] = list(range(int(str(ctx.Integer(0))), int(str(ctx.Integer(0))) + 1))
+                    self.factor['seq_id'] = list(range(int(str(ctx.Integer(0))), int(str(ctx.Integer(1))) + 1))
 
                 elif ctx.Integer(0):
                     self.factor['seq_id'] = [int(str(ctx.Integer(0)))]
@@ -2610,14 +2610,14 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 __factor = None
                 if 'seq_id' in self.factor or 'seq_ids' in self.factor:
                     __factor = copy.copy(self.factor)
-                    self.consumeFactor_expressions("'residue' clause", False)
+                    self.consumeFactor_expressions("'residue' clause", ctx.Colon() or ctx.Integers() or ctx.Symbol_name())
                     eval_factor = True
 
                 if not eval_factor and 'atom_selection' in self.factor:
                     self.factor = {}
 
                 if ctx.Colon():  # range expression
-                    self.factor['seq_id'] = list(range(int(str(ctx.Integer(0))), int(str(ctx.Integer(0))) + 1))
+                    self.factor['seq_id'] = list(range(int(str(ctx.Integer(0))), int(str(ctx.Integer(1))) + 1))
 
                 elif ctx.Integer(0):
                     self.factor['seq_id'] = [int(str(ctx.Integer(0)))]
@@ -2665,7 +2665,7 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 eval_factor = False
                 if 'comp_id' in self.factor or 'comp_ids' in self.factor:
                     __factor = copy.copy(self.factor)
-                    self.consumeFactor_expressions("'resname' clause", False)
+                    self.consumeFactor_expressions("'resname' clause", ctx.Colon() or ctx.Symbol_name())
                     eval_factor = True
 
                 if not eval_factor and 'atom_selection' in self.factor:
@@ -2711,7 +2711,7 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                     print("  " * self.depth + "--> iseg")
 
                 if ctx.Colon():  # range expression
-                    self.factor['chain_id'] = [str(id) for id in range(int(str(ctx.Integer(0))), int(str(ctx.Integer(0))) + 1)]
+                    self.factor['chain_id'] = [str(id) for id in range(int(str(ctx.Integer(0))), int(str(ctx.Integer(1))) + 1)]
 
                 elif ctx.Integer(0):
                     self.factor['chain_id'] = [str(ctx.Integer(0))]
@@ -2740,7 +2740,7 @@ class CharmmMRParserListener(ParseTreeListener, BaseStackedMRParserListener):
                 eval_factor = False
                 if 'chain_id' in self.factor:
                     __factor = copy.copy(self.factor)
-                    self.consumeFactor_expressions("'segidentifier' clause", False)
+                    self.consumeFactor_expressions("'segidentifier' clause", ctx.Colon() or ctx.Symbol_name())
                     eval_factor = True
 
                 if not eval_factor and 'atom_selection' in self.factor:

@@ -1,3 +1,40 @@
+# Changes from 5.5.1 to 5.5.2
+
+## DAOTHER-7829 / 9785: XPLOR-NIH / CNS loops and atom selections
+- **Performance:** symbols derived from the primary loop symbol inside a FOR loop (e.g. `evaluate ($prev = $id - 1)`) advance together with it. They had been taken as undefined or combined independently of the loop symbol, which generated massive combinations of dihedral-angle restraints and slowed down processing. This was a regression of this release cycle (2m54). It also covers symbols derived through other derived symbols, `1 + $id` as well as `$id + 1`, and restraints that use derived symbols only.
+- Nested FOR loops are expanded over every combination of their loop symbols, including symbols derived from them ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
+- WHILE loops yield restraints for every iteration; only the first iteration was converted before. All comparison operators, steps other than 1, an integer as the end value, nested loops, and symbols derived from the loop symbol are supported ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
+- The symbol of an outer loop stays valid after an inner loop ends, and does not remain defined after its own loop.
+- A warning is raised when a symbol that varies per loop iteration is used as a restraint value, which is not supported.
+- A residue range such as `resid 5:10` selects the whole range. Only its first residue was selected before. The same fix applies to the atom-number, residue and segment ranges of CHARMM ([bmrb-extract#140](https://github.com/yokochi47/bmrb-extract/issues/140)).
+- Selections that use a loop, a range or a symbol are checked against the coordinates (XPLOR-NIH, CNS, CHARMM).
+- Dihedral-angle restraints of unknown angle type are ignored when they span chains (XPLOR-NIH, CNS, CHARMM, SCHRODINGER). Those within a chain are kept even if an atom selection matches several atoms.
+
+## DAOTHER-7829 / 9785: chain and sequence mapping
+- Chain assignment is improved when the chains of a file are numbered consecutively with an offset, for linear-format and ROSETTA restraints and peak lists (2roz, 2rol).
+- `AlignUtil`: when `splitPolySeqRstForMultimers()` fails, the new `splitPolySeqRstForSymmMultimers()` is tried for symmetric multimers (1txp).
+- The sequence remapping request is always raised when a sequence mismatch and gap filling occur together (1s7e).
+- The non-polymer remapping request is suppressed when the assignment is already resolved for a polymer (1x0n).
+
+## DAOTHER-7829 / 9785: atom nomenclature
+- Nucleic acids: CHARMM hydrogen wildcards such as `1H2*`, `2H2*` and `H5'*` are mapped to the standard names ([bmrb-extract#138](https://github.com/yokochi47/bmrb-extract/issues/138)), and atom names containing an asterisk are handled in BIOSYM restraints (1fl8).
+- HA of AIB is converted to HB1 (1gq0).
+
+## DAOTHER-7829 / 9785: restraint values
+- Radian-to-degree conversion of dihedral angles: only the rows that look like radians are converted. The rule of 5.5.1 that converted the whole loop above a 5% threshold was removed because it destroyed valid angles in degrees, and the range check was adjusted (8vrc, [bmrb-extract#141](https://github.com/yokochi47/bmrb-extract/issues/141)).
+- A restraint whose lower limit equals its upper limit is kept with a warning by every listener. DYNAMO distance restraints and AMBER RDC and CSA restraints of this kind had been dropped ([bmrb-extract#137](https://github.com/yokochi47/bmrb-extract/issues/137)).
+- TALOS: a warning is raised for each dihedral-angle prediction that is excluded because of its low reliability class.
+
+## Fixes
+- `NmrDpRemediationMerge`: fixed an `AttributeError` for input files without a file type.
+- `OneDepAnnTasks`: fixed a `ValueError` while processing NMRIF, caused by adding a saveframe whose name already exists.
+- The uploaded model file is also searched for when the coordinate file has a BMRB internal annotation file name (`D_..._model-annotate_P1.cif.V*`).
+
+## Other
+- 'SDS-d25' is registered as micelles.
+- BMRB chemical-shift statistics updated.
+- `__version__` bumped to 5.5.2: a patch release; the report JSON schema is unchanged.
+
 # Changes from 5.5.0 to 5.5.1
 
 ## DAOTHER-7829 / 8905 / 9785: comment recognition in lexer grammars
